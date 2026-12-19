@@ -1,5 +1,11 @@
 # JML Lab: Onboarding Automation with n8n, Samba AD and Zammad
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![n8n](https://img.shields.io/badge/n8n-3.7-EA4B71?logo=n8n&logoColor=white)
+![Samba AD](https://img.shields.io/badge/Samba-AD%20DC-4A7DB5)
+![Zammad](https://img.shields.io/badge/Zammad-7.3-F37D2A)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+
 🇩🇪 [Deutsche Version](README.de.md)
 
 A complete lab for the **identity lifecycle (Joiner – Mover – Leaver)** that runs locally with Docker:
@@ -23,6 +29,21 @@ HR system (curl/script) ──► n8n webhook ──► AD API ──► Samba A
 | **Error** | Every failure creates a high-priority ticket (no half-finished identities) |
 
 More: [Architecture](docs/architecture.md) · [Workflows](docs/workflows.md) · [Security](docs/security.md) · [AD API](docs/ad-api.md)
+
+<!--
+SCREENSHOTS: remove this comment block once the images exist in docs/images/
+(see docs/images/README.md for what to capture and what to hide).
+
+## Screenshots
+
+| n8n: joiner workflow | Zammad: onboarding ticket |
+|---|---|
+| ![Joiner workflow in n8n](docs/images/n8n-joiner.png) | ![Onboarding ticket in Zammad](docs/images/zammad-onboarding-ticket.png) |
+
+| n8n: leaver workflow | Samba AD: directory tree |
+|---|---|
+| ![Leaver workflow in n8n](docs/images/n8n-leaver.png) | ![OU structure in an LDAP browser](docs/images/ad-tree.png) |
+-->
 
 ---
 
@@ -179,6 +200,18 @@ Reset everything (deletes **all** lab data):
 docker compose down -v
 ```
 
+## Key takeaways
+
+- **Automation needs guardrails, not just credentials.** n8n never gets AD write access. A small API enforces the managed OU, a group allowlist and an audit log, so a compromised workflow engine cannot grant `Domain Admins`.
+- **"HTTP 200" is not proof.** `samba-tool setpassword` silently re-enabled a disabled leaver account. The leaver now verifies the actual end state and raises a ticket if anything is off ([details](docs/security.md#lessons-learned)).
+- **Movers are the forgotten risk.** Revoking the old role's access on every department change is what prevents privilege creep.
+- **Idempotency matters.** Webhooks get retried. Keying on the employee ID makes duplicate accounts impossible.
+- **Infrastructure as code pays off.** One command builds the domain, the helpdesk and the workflows from scratch, which made it easy to test every change on a clean system.
+
 ## Disclaimer
 
-This is a **lab**, not a production setup: HTTP instead of HTTPS, a single domain controller, secrets in `.env`. What is missing for production is described in [docs/security.md](docs/security.md#from-lab-to-production).
+This is a **lab**, not a production setup: HTTP instead of HTTPS, a single domain controller, secrets in `.env`. What is missing for production is described in [docs/security.md](docs/security.md#from-lab-to-production). See also [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

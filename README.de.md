@@ -120,4 +120,8 @@ docker compose down -v
 - [Security](docs/security.md): Risiken im Identity-Lifecycle, Kontrollen, Lessons Learned, Weg in die Produktion
 - [AD API](docs/ad-api.md): API-Referenz
 
-Das ist ein **Lab**, keine Produktionsumgebung.
+Das ist ein **Lab**, keine Produktionsumgebung. Siehe auch [SECURITY.md](SECURITY.md).
+
+## Lizenz
+
+[MIT](LICENSE)
