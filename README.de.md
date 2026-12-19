@@ -1,5 +1,11 @@
 # JML-Lab: Onboarding-Automation mit n8n, Samba AD und Zammad
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![n8n](https://img.shields.io/badge/n8n-3.7-EA4B71?logo=n8n&logoColor=white)
+![Samba AD](https://img.shields.io/badge/Samba-AD%20DC-4A7DB5)
+![Zammad](https://img.shields.io/badge/Zammad-7.3-F37D2A)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+
 🇬🇧 [English version](README.md) · Die ausführliche Dokumentation in [`docs/`](docs) ist auf Englisch.
 
 Ein komplettes, lokal lauffähiges Lab für den **Identity-Lifecycle (Joiner – Mover – Leaver)**:
@@ -9,12 +15,38 @@ Ein komplettes, lokal lauffähiges Lab für den **Identity-Lifecycle (Joiner –
 - **Zammad** bekommt für jeden Vorgang ein Ticket mit Checkliste
 - eine schlanke **AD-API** vor Samba sorgt dafür, dass n8n **keine Domain-Admin-Rechte** braucht
 
+```
+HR-System (curl/Skript) ──► n8n-Webhook ──► AD-API ──► Samba AD
+                                │
+                                └──────────► Zammad (Tickets)
+```
+
 | Vorgang | Was passiert automatisch |
 |---|---|
 | **Joiner** | Benutzername ableiten, Konto anlegen (idempotent), Gruppen nach Abteilung, Onboarding-Ticket + interne Passwort-Notiz, Konto bleibt bis zum Starttag deaktiviert |
 | **Mover** | OU-Wechsel, Attribute, **alte Rechte entziehen**, neue vergeben, Ticket mit Rechte-Diff |
 | **Leaver** | Ticket, sofort oder am letzten Tag 18:00: Passwort zufällig setzen, Konto sperren, alle Gruppen entfernen, nach `OU=Disabled`, Ergebnis prüfen |
 | **Fehler** | Jeder Fehler erzeugt ein Ticket mit hoher Priorität |
+
+## Screenshots
+
+Die Screenshots zeigen die englische Oberfläche des Labs.
+
+**Joiner in n8n:** Validierung, Konto anlegen, Gruppen nach Rolle, Zammad-Ticket. Zweige, die nicht gebraucht wurden (400, 409, Warten auf den Starttag), bleiben grau.
+
+![Joiner-Workflow in n8n nach einem erfolgreichen Durchlauf](docs/images/n8n-joiner.webp)
+
+**Leaver in n8n:** Zufallspasswort, Konto sperren, alle Gruppen entfernen, verschieben. Danach prüft *Verify lock* den Endzustand.
+
+![Leaver-Workflow in n8n nach einem erfolgreichen Durchlauf](docs/images/n8n-leaver.webp)
+
+| Zammad: Onboarding-Ticket mit Checkliste | Samba AD: Konto nach dem Leaver |
+|---|---|
+| ![Onboarding-Ticket in Zammad, Initialpasswort geschwärzt](docs/images/zammad-onboarding-ticket.png) | ![Gesperrtes Konto in OU=Disabled ohne Gruppenmitgliedschaften](docs/images/ad-leaver-result.png) |
+
+Das Initialpasswort steht in einer internen Notiz, die nur Agenten sehen (im Screenshot geschwärzt). Das ist eine Abkürzung fürs Lab: In Produktion gehören Passwörter nicht in Tickets. Das Initialpasswort sollte stattdessen in einem **Passwortmanager** liegen, etwa als Einmal-Freigabe oder als Tresor-Eintrag für die neue Person, und im Ticket steht nur ein Verweis darauf. Mehr dazu in [docs/security.md](docs/security.md#known-limitations-deliberate-in-the-lab).
+
+Nach dem Leaver ist das Konto gesperrt (`userAccountControl: 514`), liegt in `OU=Disabled`, verweist auf das Offboarding-Ticket und hat keine `memberOf`-Einträge mehr.
 
 ## Voraussetzungen
 
@@ -98,6 +130,30 @@ powershell -ExecutionPolicy Bypass -File scripts/export-workflows.ps1
 
 Danach mit `git diff workflows/` prüfen und committen.
 
+## Rollenmodell anpassen
+
+[`config/role-mapping.json`](config/role-mapping.json) ist die einzige Quelle für Abteilungen, OUs und Gruppen. Danach:
+
+```powershell
+docker compose restart samba-dc
+```
+
+Die AD-API legt neue OUs und Gruppen beim Start an. n8n liest das Modell bei jeder Ausführung über `GET /roles` neu.
+
+## Projektstruktur
+
+```
+docker-compose.yml          Gesamter Stack (13 Container)
+.env.example                Vorlage; .env wird per scripts/init-env.* erzeugt
+config/role-mapping.json    RBAC-Modell: Abteilung -> OU + Gruppen
+samba/                      Image: Samba AD DC + AD-API (Python, ohne Abhängigkeiten)
+bootstrap/                  Zammad-Init (Ruby), n8n-Import (Credentials + Workflows)
+workflows/                  Exportierte n8n-Workflows (JSON)
+samples/                    Beispiel-Payloads für Joiner/Mover/Leaver
+scripts/                    init-env, test-jml, export-workflows (PowerShell + Bash)
+docs/                       Architektur, Workflows, Security, AD-API (Englisch)
+```
+
 ## Fehlersuche
 
 | Problem | Lösung |
@@ -120,7 +176,17 @@ docker compose down -v
 - [Security](docs/security.md): Risiken im Identity-Lifecycle, Kontrollen, Lessons Learned, Weg in die Produktion
 - [AD API](docs/ad-api.md): API-Referenz
 
-Das ist ein **Lab**, keine Produktionsumgebung. Siehe auch [SECURITY.md](SECURITY.md).
+## Key takeaways
+
+- **Automation braucht Leitplanken, nicht nur Zugangsdaten.** n8n bekommt nie Schreibrechte im AD. Eine kleine API erzwingt die verwaltete OU, eine Gruppen-Allowlist und ein Audit-Log. Selbst eine kompromittierte Workflow-Engine kann so keine `Domain Admins` vergeben.
+- **„HTTP 200“ ist kein Beweis.** `samba-tool setpassword` hat ein gesperrtes Leaver-Konto stillschweigend wieder aktiviert. Der Leaver prüft deshalb jetzt den tatsächlichen Endzustand und meldet Abweichungen als Ticket ([Details](docs/security.md#lessons-learned)).
+- **Mover sind das vergessene Risiko.** Erst wenn bei jedem Abteilungswechsel die alten Rechte entzogen werden, sammeln sich keine Rechte an (Privilege Creep).
+- **Idempotenz ist wichtig.** Webhooks werden wiederholt. Weil die Personalnummer der Schlüssel ist, kann kein Konto doppelt entstehen.
+- **Infrastructure as Code lohnt sich.** Ein Befehl baut Domäne, Helpdesk und Workflows von Grund auf. So ließ sich jede Änderung auf einem sauberen System testen.
+
+## Hinweis
+
+Das ist ein **Lab**, keine Produktionsumgebung: HTTP statt HTTPS, ein einzelner Domain Controller, Secrets in `.env`. Was für den Produktivbetrieb fehlt, steht in [docs/security.md](docs/security.md#from-lab-to-production). Siehe auch [SECURITY.md](SECURITY.md).
 
 ## Lizenz
 
