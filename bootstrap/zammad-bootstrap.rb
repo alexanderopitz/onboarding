@@ -1,14 +1,14 @@
-# Zammad-Bootstrap fuer das JML-Lab (idempotent).
-# Laeuft einmalig per `rails r` im Container "zammad-bootstrap":
-#   * schliesst den Setup-Wizard ab (Admin-Konto, Systemname, URL)
-#   * legt Gruppe "IT-Onboarding" an
-#   * legt einen technischen Agenten "n8n" mit minimalen Rechten an
-#   * hinterlegt den API-Token aus .env (ZAMMAD_API_TOKEN) fuer diesen Agenten
+# Zammad bootstrap for the JML lab (idempotent).
+# Runs once via `rails r` in the "zammad-bootstrap" container:
+#   * completes the setup wizard (admin account, system name, URL)
+#   * creates the group "IT-Onboarding"
+#   * creates a technical agent "n8n-automation" with minimal permissions
+#   * stores the API token from .env (ZAMMAD_API_TOKEN) for that agent
 #
-# Lab-Hinweis: Admin-Passwort und Token kommen aus der .env.
+# Lab note: admin password and token come from .env.
 
 def env!(key)
-  ENV.fetch(key) { abort "[zammad-bootstrap] #{key} fehlt" }
+  ENV.fetch(key) { abort "[zammad-bootstrap] #{key} is missing" }
 end
 
 admin_email    = env!('ZAMMAD_ADMIN_EMAIL')
@@ -17,19 +17,19 @@ api_token      = env!('ZAMMAD_API_TOKEN')
 group_name     = ENV.fetch('ZAMMAD_GROUP', 'IT-Onboarding')
 fqdn           = ENV.fetch('ZAMMAD_PUBLIC_HOST', 'localhost:8080')
 
-abort '[zammad-bootstrap] ZAMMAD_API_TOKEN zu kurz' if api_token.length < 24
+abort '[zammad-bootstrap] ZAMMAD_API_TOKEN is too short' if api_token.length < 24
 
 UserInfo.current_user_id = 1
 
-Setting.set('product_name', 'JML-Lab Helpdesk')
-Setting.set('organization', 'JML-Lab')
+Setting.set('product_name', 'JML Lab Helpdesk')
+Setting.set('organization', 'JML Lab')
 Setting.set('fqdn', fqdn)
 Setting.set('http_type', 'http')
 Setting.set('api_token_access', true)
 Setting.set('system_init_done', true)
 
 group = Group.find_by(name: group_name) || Group.create!(name: group_name, active: true,
-                                                         note: 'Joiner/Mover/Leaver-Tickets aus n8n')
+                                                         note: 'Joiner/mover/leaver tickets from n8n')
 
 admin = User.find_by(email: admin_email.downcase)
 unless admin
@@ -37,13 +37,13 @@ unless admin
     login: admin_email, email: admin_email, firstname: 'Lab', lastname: 'Admin',
     password: admin_password, active: true, roles: Role.where(name: %w[Admin Agent])
   )
-  puts "[zammad-bootstrap] Admin angelegt: #{admin_email}"
+  puts "[zammad-bootstrap] Admin created: #{admin_email}"
 end
 admin.group_names_access_map = { group_name => 'full', 'Users' => 'full' }
 admin.save!
 
-# Technischer Benutzer fuer n8n: nur Agent, nur Zugriff auf die JML-Gruppe
-# (Least Privilege - kein Admin-Token in der Automation)
+# Technical user for n8n: agent only, access to the JML group only
+# (least privilege - no admin token in the automation)
 svc_email = 'n8n-automation@lab.internal'
 svc = User.find_by(email: svc_email) || User.create!(
   login: svc_email, email: svc_email, firstname: 'n8n', lastname: 'Automation',
@@ -57,7 +57,7 @@ token = Token.create!(
   action: 'api', persistent: true, user_id: svc.id, name: 'n8n-jml',
   preferences: { permission: %w[ticket.agent] }
 )
-# Vorgegebenen Token-Wert setzen (bypasst den Zufallsgenerator des Modells)
+# Set the predefined token value (bypasses the model's random generator)
 token.update_column(:token, api_token)
 
-puts "[zammad-bootstrap] Gruppe '#{group_name}', Service-Agent und API-Token bereit."
+puts "[zammad-bootstrap] Group '#{group_name}', service agent and API token ready."

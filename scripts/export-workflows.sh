@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Exportiert die JML-Workflows aus dem laufenden n8n nach ./workflows (bereinigt).
+# Exports the JML workflows from the running n8n into ./workflows (sanitized).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 docker compose exec -T n8n node - < scripts/n8n-export-clean.js
 docker compose cp n8n:/tmp/jml-export/. workflows/
-echo "Fertig. Aenderungen pruefen mit: git diff workflows/"
+echo "Done. Review the changes with: git diff workflows/"

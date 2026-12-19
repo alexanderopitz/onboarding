@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Erzeugt .env aus .env.example und ersetzt alle CHANGE_ME durch zufaellige Secrets.
+# Creates .env from .env.example and replaces every CHANGE_ME with a random secret.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [ -f .env ]; then echo ".env existiert bereits - nichts geaendert."; exit 0; fi
+if [ -f .env ]; then echo ".env already exists - nothing changed."; exit 0; fi
 
+# "Aa1-" prefix guarantees upper/lower/digit/special (Samba complexity rules)
 secret() { printf 'Aa1-%s' "$(LC_ALL=C tr -dc 'A-HJ-NP-Za-km-z2-9' </dev/urandom | head -c 32)"; }
 
 while IFS= read -r line || [ -n "$line" ]; do
@@ -14,4 +15,4 @@ while IFS= read -r line || [ -n "$line" ]; do
   fi
 done < .env.example > .env
 chmod 600 .env
-echo ".env erzeugt (nicht committen!)."
+echo ".env created (never commit it!)."

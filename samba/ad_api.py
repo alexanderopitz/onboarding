@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
-AD-API fuer das JML-Lab.
+AD API for the JML lab.
 
-Duenne, bewusst eingeschraenkte REST-Schicht vor Samba AD. n8n spricht nur mit
-dieser API und besitzt KEINE Domain-Admin-Zugangsdaten.
+A thin, deliberately restricted REST layer in front of Samba AD. n8n only talks
+to this API and holds NO domain admin credentials.
 
-Sicherheitsprinzipien
-  * Bearer-Token (konstantzeitiger Vergleich), nur im internen Docker-Netz erreichbar
-  * Strikte Eingabevalidierung, samba-tool wird ohne Shell (argv-Liste) aufgerufen
-  * Nur Konten unterhalb der verwalteten OU (baseOu) duerfen veraendert werden
-    -> Administrator, Domain Admins usw. sind unerreichbar
-  * Gruppen duerfen nur aus der Allowlist (role-mapping.json) HINZUGEFUEGT werden
-  * Ziel-OUs nur aus der Allowlist
-  * Audit-Log (JSON Lines) jeder Aenderung, Passwoerter werden nie geloggt
+Security principles
+  * Bearer token (constant-time comparison), reachable only on the internal Docker network
+  * Strict input validation; samba-tool is called without a shell (argv list)
+  * Only accounts below the managed OU (baseOu) can be changed
+    -> Administrator, Domain Admins etc. are out of reach
+  * Groups can only be ADDED if they are on the allowlist (role-mapping.json)
+  * Target OUs only from the allowlist
+  * Audit log (JSON Lines) of every change; passwords are never logged
 
-Nur Python-Standardbibliothek, keine Abhaengigkeiten.
+Python standard library only, no dependencies.
 """
 import base64
 import hmac
@@ -41,7 +41,7 @@ REALM = os.environ["SAMBA_REALM"].lower()
 DOMAIN_DN = ",".join(f"DC={p}" for p in REALM.split("."))
 
 if len(API_TOKEN) < 24:
-    sys.exit("[ad-api] AD_API_TOKEN fehlt oder ist zu kurz (min. 24 Zeichen).")
+    sys.exit("[ad-api] AD_API_TOKEN is missing or too short (min. 24 characters).")
 
 RE_USERNAME = re.compile(r"^[a-z0-9][a-z0-9.\-]{1,19}$")
 RE_NAME = re.compile(r"^[\w\-' .]{1,64}$", re.UNICODE)
@@ -51,7 +51,7 @@ RE_EMPLOYEE_ID = re.compile(r"^[A-Za-z0-9\-]{1,32}$")
 RE_GROUP = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
 RE_RDN_OU = re.compile(r"^(OU=[A-Za-z0-9 _\-]{1,64})(,OU=[A-Za-z0-9 _\-]{1,64})*$")
 
-_lock = threading.Lock()  # samba-tool-Aenderungen serialisieren
+_lock = threading.Lock()  # serialize samba-tool changes
 
 
 class ApiError(Exception):
@@ -63,7 +63,7 @@ class ApiError(Exception):
 
 
 # --------------------------------------------------------------------------- #
-# Hilfsfunktionen
+# Helpers
 # --------------------------------------------------------------------------- #
 def load_mapping():
     with open(ROLE_MAPPING_FILE, encoding="utf-8") as fh:
@@ -86,7 +86,7 @@ def allowed_ous(m):
 
 
 def all_ous(m):
-    """Alle zu erzeugenden OUs, Eltern vor Kindern."""
+    """All OUs to create, parents before children."""
     ous = set()
     for ou in allowed_ous(m) | {m["baseOu"], m["groupsOu"]}:
         parts = ou.split(",")
@@ -99,7 +99,7 @@ def run(args, check=True):
     p = subprocess.run(args, capture_output=True, text=True, timeout=120)
     if check and p.returncode != 0:
         err = (p.stderr or p.stdout).strip().splitlines()
-        raise ApiError(500, "samba-tool fehlgeschlagen", detail=err[-1] if err else "unbekannt")
+        raise ApiError(500, "samba-tool failed", detail=err[-1] if err else "unknown")
     return p
 
 
@@ -127,7 +127,7 @@ def gen_password(length=20):
 
 
 def ldif_parse(text):
-    """Minimaler LDIF-Parser (Zeilenfaltung + base64) -> Liste von dicts."""
+    """Minimal LDIF parser (line folding + base64) -> list of dicts."""
     unfolded = []
     for line in text.splitlines():
         if line.startswith(" ") and unfolded:
@@ -170,13 +170,14 @@ def ldb_search(base, expr, attrs, scope="sub"):
 
 
 def ldb_modify(dn, changes):
-    """changes: {attr: value|None}; None = Attribut loeschen."""
+    """changes: {attr: value|None}; None/'' = remove the attribute."""
     lines = [f"dn: {dn}", "changetype: modify"]
     for attr, value in changes.items():
         if value is None or value == "":
-            # delete schlaegt fehl, wenn das Attribut nicht existiert -> replace ohne Wert
+            # 'delete' fails if the attribute does not exist -> 'replace' without a value
             lines += [f"replace: {attr}", "-"]
         else:
+            # base64 encoding prevents LDIF injection via line breaks
             enc = base64.b64encode(str(value).encode("utf-8")).decode()
             lines += [f"replace: {attr}", f"{attr}:: {enc}", "-"]
     with tempfile.NamedTemporaryFile("w", suffix=".ldif", delete=False, encoding="utf-8") as fh:
@@ -235,13 +236,13 @@ def find_by_employee_id(employee_id):
 
 def require_managed(username):
     if not RE_USERNAME.match(username or ""):
-        raise ApiError(400, "Ungueltiger Benutzername")
+        raise ApiError(400, "Invalid username")
     user = find_user(username)
     if not user:
-        raise ApiError(404, "Benutzer nicht gefunden", username=username)
+        raise ApiError(404, "User not found", username=username)
     if not user["managed"]:
-        # Schutz vor Manipulation privilegierter / nicht verwalteter Konten
-        raise ApiError(403, "Konto liegt ausserhalb der verwalteten OU")
+        # Protects privileged / unmanaged accounts from being modified
+        raise ApiError(403, "Account is outside the managed OU")
     return user
 
 
@@ -249,15 +250,15 @@ def v(body, key, regex, required=True, default=None):
     val = body.get(key, default)
     if val is None or val == "":
         if required:
-            raise ApiError(400, f"Feld '{key}' fehlt")
+            raise ApiError(400, f"Field '{key}' is missing")
         return default
     if not isinstance(val, str) or not regex.match(val):
-        raise ApiError(400, f"Feld '{key}' ist ungueltig")
+        raise ApiError(400, f"Field '{key}' is invalid")
     return val
 
 
 # --------------------------------------------------------------------------- #
-# Bootstrap: OUs und Gruppen aus role-mapping.json sicherstellen (idempotent)
+# Bootstrap: ensure OUs and groups from role-mapping.json exist (idempotent)
 # --------------------------------------------------------------------------- #
 def bootstrap():
     m = load_mapping()
@@ -268,15 +269,15 @@ def bootstrap():
         p = run(["samba-tool", "ou", "add", ou], check=False)
         if p.returncode != 0:
             run(["samba-tool", "ou", "create", ou])
-        print(f"[ad-api] OU angelegt: {ou}", flush=True)
+        print(f"[ad-api] OU created: {ou}", flush=True)
     existing_groups = {e["sAMAccountName"][0].lower()
                        for e in ldb_search(DOMAIN_DN, "(objectClass=group)", ["sAMAccountName"])}
     for g in sorted(managed_groups(m)):
         if g.lower() in existing_groups:
             continue
         run(["samba-tool", "group", "add", g, f"--groupou={m['groupsOu']}",
-             "--description=Verwaltet durch JML-Automation (n8n)"])
-        print(f"[ad-api] Gruppe angelegt: {g}", flush=True)
+             "--description=Managed by JML automation (n8n)"])
+        print(f"[ad-api] Group created: {g}", flush=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -285,10 +286,10 @@ def bootstrap():
 class Handler(BaseHTTPRequestHandler):
     server_version = "jml-ad-api/1.0"
 
-    def log_message(self, fmt, *args):  # kompaktes Zugriffslog ohne Bodies
+    def log_message(self, fmt, *args):  # compact access log without bodies
         sys.stdout.write(f"[ad-api] {self.address_string()} {fmt % args}\n")
 
-    # ---- Infrastruktur -----------------------------------------------------
+    # ---- Plumbing --------------------------------------------------------------
     def _send(self, status, payload):
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -301,25 +302,25 @@ class Handler(BaseHTTPRequestHandler):
     def _body(self):
         length = int(self.headers.get("Content-Length") or 0)
         if length > 64 * 1024:
-            raise ApiError(413, "Body zu gross")
+            raise ApiError(413, "Body too large")
         if not length:
             return {}
         try:
             body = json.loads(self.rfile.read(length))
         except json.JSONDecodeError:
-            raise ApiError(400, "Kein gueltiges JSON")
+            raise ApiError(400, "Invalid JSON")
         if not isinstance(body, dict):
-            raise ApiError(400, "JSON-Objekt erwartet")
+            raise ApiError(400, "JSON object expected")
         return body
 
     def _auth(self):
         header = self.headers.get("Authorization", "")
         token = header[7:] if header.startswith("Bearer ") else ""
         if not hmac.compare_digest(token.encode(), API_TOKEN.encode()):
-            raise ApiError(401, "Nicht autorisiert")
+            raise ApiError(401, "Unauthorized")
 
     def _actor(self):
-        # n8n setzt X-Correlation-Id (z. B. Execution-ID), landet im Audit-Log
+        # n8n sends X-Correlation-Id (e.g. the execution ID); it ends up in the audit log
         return self.headers.get("X-Correlation-Id", "unknown")[:80]
 
     def _dispatch(self, method):
@@ -335,8 +336,8 @@ class Handler(BaseHTTPRequestHandler):
         except ApiError as e:
             self._send(e.status, {"error": e.message, **e.extra})
         except Exception as e:  # pragma: no cover
-            print(f"[ad-api] Unerwarteter Fehler: {e!r}", file=sys.stderr, flush=True)
-            self._send(500, {"error": "Interner Fehler"})
+            print(f"[ad-api] Unexpected error: {e!r}", file=sys.stderr, flush=True)
+            self._send(500, {"error": "Internal error"})
 
     def do_GET(self):
         self._dispatch("GET")
@@ -347,24 +348,24 @@ class Handler(BaseHTTPRequestHandler):
     def do_PATCH(self):
         self._dispatch("PATCH")
 
-    # ---- Routen --------------------------------------------------------------
+    # ---- Routes ----------------------------------------------------------------
     def _route_get(self, parts, query):
         if parts == ["roles"]:
             return 200, load_mapping()
         if parts == ["usernames", "available"]:
             base = (query.get("base") or [""])[0]
             if not RE_USERNAME.match(base):
-                raise ApiError(400, "Ungueltige Basis fuer Benutzernamen")
+                raise ApiError(400, "Invalid username base")
             for i in range(1, 100):
                 suffix = "" if i == 1 else str(i)
                 candidate = base[: 20 - len(suffix)].rstrip(".-") + suffix
                 if not find_user(candidate):
                     return 200, {"username": candidate}
-            raise ApiError(409, "Kein freier Benutzername gefunden")
+            raise ApiError(409, "No free username found")
         if len(parts) == 2 and parts[0] == "users":
             user = find_user(parts[1]) if RE_USERNAME.match(parts[1]) else None
             if not user:
-                raise ApiError(404, "Benutzer nicht gefunden", username=parts[1])
+                raise ApiError(404, "User not found", username=parts[1])
             return 200, user
         if parts == ["audit"]:
             limit = min(int((query.get("limit") or ["50"])[0]), 500)
@@ -373,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
             with open(AUDIT_LOG, encoding="utf-8") as fh:
                 lines = fh.readlines()[-limit:]
             return 200, [json.loads(l) for l in lines]
-        raise ApiError(404, "Unbekannte Route")
+        raise ApiError(404, "Unknown route")
 
     def _route_post(self, parts, query):
         body = self._body()
@@ -390,7 +391,7 @@ class Handler(BaseHTTPRequestHandler):
                 if action == "move":
                     ou = v(body, "ou", RE_RDN_OU)
                     if ou not in allowed_ous(m):
-                        raise ApiError(403, "Ziel-OU nicht erlaubt", ou=ou)
+                        raise ApiError(403, "Target OU not allowed", ou=ou)
                     if user["ou"].lower() != ou.lower():
                         run(["samba-tool", "user", "move", username, f"{ou},{DOMAIN_DN}"])
                     audit("user.move", username, actor, fromOu=user["ou"], toOu=ou)
@@ -409,8 +410,8 @@ class Handler(BaseHTTPRequestHandler):
                     if body.get("mustChange", True):
                         args.append("--must-change-at-next-login")
                     run(args)
-                    # ACHTUNG: samba-tool setpassword aktiviert deaktivierte Konten wieder!
-                    # Fuer Leaver fatal -> urspruenglichen Status wiederherstellen.
+                    # WARNING: samba-tool setpassword re-enables disabled accounts!
+                    # Fatal for leavers -> restore the previous state.
                     if not user["enabled"]:
                         run(["samba-tool", "user", "disable", username])
                     audit("user.reset_password", username, actor, returned=bool(body.get("returnPassword")))
@@ -418,7 +419,7 @@ class Handler(BaseHTTPRequestHandler):
                     if body.get("returnPassword"):
                         out["initialPassword"] = pw
                     return 200, out
-        raise ApiError(404, "Unbekannte Route")
+        raise ApiError(404, "Unknown route")
 
     def _route_patch(self, parts, query):
         body = self._body()
@@ -433,16 +434,16 @@ class Handler(BaseHTTPRequestHandler):
                     if key in body:
                         val = body[key]
                         if val not in (None, "") and (not isinstance(val, str) or not RE_TEXT.match(val)):
-                            raise ApiError(400, f"Feld '{key}' ist ungueltig")
+                            raise ApiError(400, f"Field '{key}' is invalid")
                         changes[attr] = val
                 if not changes:
-                    raise ApiError(400, "Keine aenderbaren Felder uebergeben")
+                    raise ApiError(400, "No updatable fields provided")
                 ldb_modify(user["dn"], changes)
                 audit("user.update", user["username"], actor, fields=sorted(body.keys() & fields.keys()))
                 return 200, find_user(user["username"])
-        raise ApiError(404, "Unbekannte Route")
+        raise ApiError(404, "Unknown route")
 
-    # ---- Aktionen ------------------------------------------------------------
+    # ---- Actions ---------------------------------------------------------------
     def _create_user(self, body, actor, m):
         username = v(body, "username", RE_USERNAME)
         given = v(body, "givenName", RE_NAME)
@@ -453,14 +454,14 @@ class Handler(BaseHTTPRequestHandler):
         employee_id = v(body, "employeeId", RE_EMPLOYEE_ID)
         ou = v(body, "ou", RE_RDN_OU)
         if ou not in allowed_ous(m):
-            raise ApiError(403, "Ziel-OU nicht erlaubt", ou=ou)
+            raise ApiError(403, "Target OU not allowed", ou=ou)
 
-        # Idempotenz: gleiche Personalnummer -> kein Doppelkonto (Webhook-Retries!)
+        # Idempotency: same employee ID -> no duplicate account (webhook retries!)
         existing = find_by_employee_id(employee_id)
         if existing:
-            raise ApiError(409, "Personalnummer existiert bereits", username=existing)
+            raise ApiError(409, "Employee ID already exists", username=existing)
         if find_user(username):
-            raise ApiError(409, "Benutzername existiert bereits", username=username)
+            raise ApiError(409, "Username already exists", username=username)
 
         pw = gen_password()
         args = ["samba-tool", "user", "create", username, pw,
@@ -479,22 +480,22 @@ class Handler(BaseHTTPRequestHandler):
             run(["samba-tool", "user", "disable", username])
         audit("user.create", username, actor, ou=ou, employeeId=employee_id, disabled=bool(body.get("disabled")))
         result = find_user(username)
-        result["initialPassword"] = pw  # nur einmalig in der Antwort, nie im Log
+        result["initialPassword"] = pw  # only once in the response, never in the log
         return 201, result
 
     def _groups(self, user, body, actor, m):
         add = body.get("add") or []
         remove = body.get("remove") or []
         if not isinstance(add, list) or not isinstance(remove, list):
-            raise ApiError(400, "'add' und 'remove' muessen Listen sein")
+            raise ApiError(400, "'add' and 'remove' must be lists")
         allow = managed_groups(m)
         for g in add + remove:
             if not isinstance(g, str) or not RE_GROUP.match(g.replace(" ", "_")):
-                raise ApiError(400, "Ungueltiger Gruppenname", group=g)
+                raise ApiError(400, "Invalid group name", group=g)
         forbidden = [g for g in add if g not in allow]
         if forbidden:
-            # Kein Weg, ueber die Automation privilegierte Gruppen zu vergeben
-            raise ApiError(403, "Gruppe nicht in der Allowlist", groups=forbidden)
+            # The automation has no way to grant privileged groups
+            raise ApiError(403, "Group not on the allowlist", groups=forbidden)
         current = set(user["groups"])
         added = [g for g in add if g not in current]
         removed = [g for g in remove if g in current and g.lower() != "domain users"]
@@ -509,14 +510,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    # Warten, bis die Samba-Datenbank bereit ist
+    # Wait until the Samba database is ready
     for _ in range(60):
         if os.path.exists(SAM_LDB) and ldb_search(DOMAIN_DN, "(objectClass=domain)", ["dn"], scope="base"):
             break
         time.sleep(2)
     bootstrap()
     srv = ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), Handler)
-    print(f"[ad-api] lauscht auf :{LISTEN_PORT} (Domaene {DOMAIN_DN})", flush=True)
+    print(f"[ad-api] listening on :{LISTEN_PORT} (domain {DOMAIN_DN})", flush=True)
     srv.serve_forever()
 
 

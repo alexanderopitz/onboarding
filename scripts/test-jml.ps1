@@ -1,5 +1,5 @@
-# Spielt einen kompletten Joiner -> Mover -> Leaver-Durchlauf mit den Beispieldaten ab.
-# Aufruf: .\scripts\test-jml.ps1 [-Step joiner|mover|leaver|all]
+# Runs a complete joiner -> mover -> leaver cycle with the sample payloads.
+# Usage: powershell -ExecutionPolicy Bypass -File scripts/test-jml.ps1 [-Step joiner|mover|leaver|all]
 param([ValidateSet('joiner', 'mover', 'leaver', 'all')][string]$Step = 'all')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

@@ -1,17 +1,17 @@
 #!/bin/bash
-# Provisioniert beim ersten Start eine Samba-AD-Domaene und startet danach
-# Samba (DC) + AD-API. Konfiguration und Datenbank liegen im Volume /var/lib/samba.
+# On first start, provisions a Samba AD domain; afterwards starts Samba (DC)
+# and the AD API. Configuration and database live in the /var/lib/samba volume.
 set -euo pipefail
 
-: "${SAMBA_REALM:?SAMBA_REALM fehlt}"
-: "${SAMBA_DOMAIN:?SAMBA_DOMAIN fehlt}"
-: "${SAMBA_ADMIN_PASSWORD:?SAMBA_ADMIN_PASSWORD fehlt}"
+: "${SAMBA_REALM:?SAMBA_REALM is missing}"
+: "${SAMBA_DOMAIN:?SAMBA_DOMAIN is missing}"
+: "${SAMBA_ADMIN_PASSWORD:?SAMBA_ADMIN_PASSWORD is missing}"
 
 PRIVATE=/var/lib/samba/private
 PERSIST="$PRIVATE/smb.conf.persist"
 
 if [ ! -f "$PRIVATE/sam.ldb" ]; then
-  echo "[samba] Provisioniere Domaene ${SAMBA_REALM} (${SAMBA_DOMAIN}) ..."
+  echo "[samba] Provisioning domain ${SAMBA_REALM} (${SAMBA_DOMAIN}) ..."
   rm -f /etc/samba/smb.conf
   samba-tool domain provision \
     --server-role=dc \
@@ -23,9 +23,9 @@ if [ ! -f "$PRIVATE/sam.ldb" ]; then
     --host-name="$(hostname -s)" \
     --option="dns forwarder = ${SAMBA_DNS_FORWARDER:-1.1.1.1}"
   cp /etc/samba/smb.conf "$PERSIST"
-  echo "[samba] Provisionierung abgeschlossen."
+  echo "[samba] Provisioning complete."
 else
-  echo "[samba] Bestehende Domaene gefunden, ueberspringe Provisionierung."
+  echo "[samba] Existing domain found, skipping provisioning."
   cp "$PERSIST" /etc/samba/smb.conf
 fi
 
@@ -37,7 +37,7 @@ SAMBA_PID=$!
 python3 /opt/ad-api/ad_api.py &
 API_PID=$!
 
-# Faellt einer der beiden Prozesse aus, beendet sich der Container (restart policy greift)
+# If either process dies, the container exits (restart policy takes over)
 wait -n "$SAMBA_PID" "$API_PID"
-echo "[samba] Ein Prozess wurde beendet - Container stoppt." >&2
+echo "[samba] A process exited - stopping container." >&2
 exit 1

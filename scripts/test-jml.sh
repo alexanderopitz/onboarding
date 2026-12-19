@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Spielt einen kompletten Joiner -> Mover -> Leaver-Durchlauf mit den Beispieldaten ab.
-# Aufruf: ./scripts/test-jml.sh [joiner|mover|leaver|all]
+# Runs a complete joiner -> mover -> leaver cycle with the sample payloads.
+# Usage: ./scripts/test-jml.sh [joiner|mover|leaver|all]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TOKEN=$(grep '^JML_WEBHOOK_TOKEN=' .env | cut -d= -f2-)
@@ -16,5 +16,5 @@ call() {
 case "${1:-all}" in
   joiner|mover|leaver) call "$1" ;;
   all) call joiner; sleep 2; call mover; sleep 2; call leaver ;;
-  *) echo "Unbekannt: $1"; exit 1 ;;
+  *) echo "Unknown step: $1"; exit 1 ;;
 esac

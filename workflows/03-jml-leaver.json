@@ -1,6 +1,6 @@
 {
   "id": "jmlLeaverFlow001",
-  "name": "JML - Leaver (Austritt)",
+  "name": "JML - Leaver",
   "active": true,
   "nodes": [
     {
@@ -18,7 +18,7 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlWebhookCred01",
-          "name": "JML Webhook (HR-System)"
+          "name": "JML Webhook (HR system)"
         }
       },
       "id": "f423c41b-e4b1-4f69-aa24-ed7173602712",
@@ -28,7 +28,7 @@
       ]
     },
     {
-      "name": "AD: Rollenmodell laden",
+      "name": "AD: Load role model",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -50,17 +50,17 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "id": "8bcec8a1-f4fc-4a9f-af09-da8ef591a385",
+      "id": "2e3be0e4-af44-42b2-a6de-dfb6121c20dc",
       "position": [
         220,
         0
       ]
     },
     {
-      "name": "AD: Benutzer lesen",
+      "name": "AD: Read user",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -89,30 +89,30 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "id": "23645eb0-b9af-45cd-a7e0-fe5863f11a3a",
+      "id": "8b9a7bb7-2c12-4af1-ac77-9e00f9c84b94",
       "position": [
         440,
         0
       ]
     },
     {
-      "name": "Validieren & Zeitpunkt",
+      "name": "Validate & schedule",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst deDate = (d) => d ? d.split('-').reverse().join('.') : '';\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst body = $('Webhook Leaver').first().json.body || {};\nconst res = $('AD: Benutzer lesen').first().json;\nconst errors = [];\nlet httpStatus = 400;\nconst p = {\n  username: s(body.username).toLowerCase(),\n  lastDay: s(body.lastDay),\n  reason: s(body.reason).slice(0, 200),\n  managerEmail: s(body.managerEmail).toLowerCase(),\n  immediate: body.immediate === true,\n};\nconst user = res.statusCode === 200 ? res.body : null;\nif (!user) { errors.push('Benutzer ' + p.username + ' nicht gefunden'); httpStatus = 404; }\nelse if (!user.managed) { errors.push('Konto liegt ausserhalb der verwalteten OU'); httpStatus = 403; }\nif (!isDate(p.lastDay)) errors.push('lastDay muss YYYY-MM-DD sein');\nif (!isMail(p.managerEmail)) errors.push('managerEmail fehlt oder ist ungueltig');\nif (errors.length) return [{ json: { valid: false, errors, httpStatus } }];\n// Fristlos (immediate) oder letzter Tag erreicht -> sofort sperren, sonst am letzten Tag 18:00\nconst runNow = p.immediate || p.lastDay <= today;\nreturn [{ json: { valid: true, person: p, user, runNow, effectiveAt: runNow ? null : p.lastDay + 'T18:00:00' } }];\n"
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst body = $('Webhook Leaver').first().json.body || {};\nconst res = $('AD: Read user').first().json;\nconst errors = [];\nlet httpStatus = 400;\nconst p = {\n  username: s(body.username).toLowerCase(),\n  lastDay: s(body.lastDay),\n  reason: s(body.reason).slice(0, 200),\n  managerEmail: s(body.managerEmail).toLowerCase(),\n  immediate: body.immediate === true,\n};\nconst user = res.statusCode === 200 ? res.body : null;\nif (!user) { errors.push('User ' + p.username + ' not found'); httpStatus = 404; }\nelse if (!user.managed) { errors.push('Account is outside the managed OU'); httpStatus = 403; }\nif (!isDate(p.lastDay)) errors.push('lastDay must be YYYY-MM-DD');\nif (!isMail(p.managerEmail)) errors.push('managerEmail is missing or invalid');\nif (errors.length) return [{ json: { valid: false, errors, httpStatus } }];\n// Immediate termination or last day reached -> lock now, otherwise on the last day at 18:00\nconst runNow = p.immediate || p.lastDay <= today;\nreturn [{ json: { valid: true, person: p, user, runNow, effectiveAt: runNow ? null : p.lastDay + 'T18:00:00' } }];\n"
       },
-      "id": "3adf2b3a-0e75-468a-aac9-df1a75a8c8d9",
+      "id": "65d198ca-ae63-44f7-ae2f-1d86186cd9ae",
       "position": [
         660,
         0
       ]
     },
     {
-      "name": "Eingabe gueltig?",
+      "name": "Input valid?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "parameters": {
@@ -124,7 +124,7 @@
           },
           "conditions": [
             {
-              "id": "4be43956-7875-4c60-a8b8-d6f9a0220deb",
+              "id": "b8d0d789-29e4-4204-a025-93902641e7a9",
               "leftValue": "={{ $json.valid }}",
               "rightValue": "",
               "operator": {
@@ -138,14 +138,14 @@
         },
         "options": {}
       },
-      "id": "af888080-ed18-4c20-a349-bdbf0b1fb5ce",
+      "id": "cb5531b8-7461-498e-ae47-2afd6b3bd721",
       "position": [
         880,
         0
       ]
     },
     {
-      "name": "Antwort Fehler",
+      "name": "Respond error",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "parameters": {
@@ -155,27 +155,27 @@
           "responseCode": "={{ $json.httpStatus }}"
         }
       },
-      "id": "344b6677-6eac-4e52-ad78-31f4e63db2f4",
+      "id": "7e996e59-0ca6-4349-a7e6-5d16b7fe115d",
       "position": [
         1100,
         200
       ]
     },
     {
-      "name": "Ticket-Inhalt erstellen",
+      "name": "Build ticket content",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst deDate = (d) => d ? d.split('-').reverse().join('.') : '';\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst v = $input.first().json;\nconst u = v.user;\nconst body = [\n  '<p>Austritt von <b>' + esc(u.displayName) + '</b> (<code>' + esc(u.username) + '</code>, ' + esc(u.department) + ')</p>',\n  '<ul>',\n  '<li>Letzter Arbeitstag: ' + esc(deDate(v.person.lastDay)) + (v.person.immediate ? ' - <b>FRISTLOS / sofortige Sperre</b>' : '') + '</li>',\n  '<li>Kontosperre: ' + (v.runNow ? 'sofort (automatisch)' : 'automatisch am ' + esc(deDate(v.person.lastDay)) + ' um 18:00') + '</li>',\n  (v.person.reason ? '<li>Hinweis: ' + esc(v.person.reason) + '</li>' : ''),\n  '</ul>',\n  '<p><b>Aktuelle Gruppen (werden entzogen):</b></p>' + '<ul>' + u.groups.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>',\n  '<p><b>Automatisch durch n8n:</b> Konto deaktivieren, Passwort auf Zufallswert setzen, alle Gruppen entfernen, ',\n  'nach <code>OU=Deaktiviert</code> verschieben.</p>',\n  '<p><b>Checkliste IT:</b></p><ul>',\n  '<li>[ ] Hardware, Badge, Token zurueck</li>',\n  '<li>[ ] Aktive Sitzungen / VPN / MFA-Geraete widerrufen</li>',\n  '<li>[ ] Postfach &amp; Daten an Vorgesetzte uebergeben (Abwesenheitsnotiz)</li>',\n  '<li>[ ] Konten in Fachanwendungen und SaaS sperren, Lizenzen freigeben</li>',\n  '<li>[ ] Geteilte Passwoerter/Service-Accounts rotieren, die die Person kannte</li>',\n  '<li>[ ] Konto nach Aufbewahrungsfrist (z. B. 90 Tage) loeschen</li>',\n  '</ul><p><i>Automatisch erstellt durch n8n (JML-Automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Offboarding: ' + u.displayName + ' (letzter Tag ' + deDate(v.person.lastDay) + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + v.person.managerEmail,\n  priority: v.person.immediate ? '3 high' : '2 normal',\n  state: 'new',\n  tags: 'jml,leaver' + (v.person.immediate ? ',fristlos' : ''),\n  article: { subject: 'Offboarding ' + u.displayName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst v = $input.first().json;\nconst u = v.user;\nconst body = [\n  '<p>Departure of <b>' + esc(u.displayName) + '</b> (<code>' + esc(u.username) + '</code>, ' + esc(u.department) + ')</p>',\n  '<ul>',\n  '<li>Last working day: ' + esc(v.person.lastDay) + (v.person.immediate ? ' - <b>IMMEDIATE TERMINATION / lock now</b>' : '') + '</li>',\n  '<li>Account lock: ' + (v.runNow ? 'immediately (automatic)' : 'automatically on ' + esc(v.person.lastDay) + ' at 18:00') + '</li>',\n  (v.person.reason ? '<li>Note: ' + esc(v.person.reason) + '</li>' : ''),\n  '</ul>',\n  '<p><b>Current groups (will be revoked):</b></p>' + '<ul>' + u.groups.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>',\n  '<p><b>Done automatically by n8n:</b> disable account, set a random password, remove all groups, ',\n  'move to <code>OU=Disabled</code>.</p>',\n  '<p><b>IT checklist:</b></p><ul>',\n  '<li>[ ] Collect hardware, badge, tokens</li>',\n  '<li>[ ] Revoke active sessions / VPN / MFA devices</li>',\n  '<li>[ ] Hand over mailbox &amp; data to the manager (out-of-office reply)</li>',\n  '<li>[ ] Lock accounts in business apps and SaaS, release licenses</li>',\n  '<li>[ ] Rotate shared passwords/service accounts the person knew</li>',\n  '<li>[ ] Delete the account after the retention period (e.g. 90 days)</li>',\n  '</ul><p><i>Created automatically by n8n (JML automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Offboarding: ' + u.displayName + ' (last day ' + v.person.lastDay + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + v.person.managerEmail,\n  priority: v.person.immediate ? '3 high' : '2 normal',\n  state: 'new',\n  tags: 'jml,leaver' + (v.person.immediate ? ',immediate' : ''),\n  article: { subject: 'Offboarding ' + u.displayName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
       },
-      "id": "0b2d72a2-7246-42cc-a411-5784f5f167b5",
+      "id": "aa11e2e3-eaa9-454f-a040-39b90f56f86e",
       "position": [
         1100,
         -100
       ]
     },
     {
-      "name": "Zammad: Offboarding-Ticket",
+      "name": "Zammad: Offboarding ticket",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -203,31 +203,31 @@
           "name": "JML Zammad API"
         }
       },
-      "id": "c714cac1-ff84-4116-a943-18d023b1d71b",
+      "id": "1376e1f7-1b2d-4300-a508-77655f746dc6",
       "position": [
         1320,
         -100
       ]
     },
     {
-      "name": "Antwort 202",
+      "name": "Respond 202",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({\n  status: $('Validieren & Zeitpunkt').first().json.runNow ? 'processing' : 'scheduled',\n  username: $('Validieren & Zeitpunkt').first().json.user.username,\n  effectiveAt: $('Validieren & Zeitpunkt').first().json.effectiveAt,\n  ticket: { id: $json.id, number: $json.number }\n}) }}",
+        "responseBody": "={{ JSON.stringify({\n  status: $('Validate & schedule').first().json.runNow ? 'processing' : 'scheduled',\n  username: $('Validate & schedule').first().json.user.username,\n  effectiveAt: $('Validate & schedule').first().json.effectiveAt,\n  ticket: { id: $json.id, number: $json.number }\n}) }}",
         "options": {
           "responseCode": 202
         }
       },
-      "id": "7ba9554c-70a6-45f3-afa6-862d7cd13fb7",
+      "id": "069ebf5f-98d1-41ba-a276-5afdebb62bfb",
       "position": [
         1540,
         -100
       ]
     },
     {
-      "name": "Sofort sperren?",
+      "name": "Lock immediately?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "parameters": {
@@ -239,8 +239,8 @@
           },
           "conditions": [
             {
-              "id": "0e1e8aae-790d-4b30-ab0a-3f3f0510b841",
-              "leftValue": "={{ $('Validieren & Zeitpunkt').first().json.runNow }}",
+              "id": "01311168-57ae-4ae7-ac1d-f8bc0ba62685",
+              "leftValue": "={{ $('Validate & schedule').first().json.runNow }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -253,34 +253,34 @@
         },
         "options": {}
       },
-      "id": "f63c5f9d-c2dd-4772-a787-9b8997db1584",
+      "id": "5a720695-b79e-496a-af9b-0250e07c5414",
       "position": [
         1760,
         -100
       ]
     },
     {
-      "name": "Warten bis letzter Tag 18:00",
+      "name": "Wait until last day 18:00",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "webhookId": "f65f36fa-10a6-473a-aaf0-1abd7c76e545",
+      "webhookId": "50529bbf-23d9-43e6-a4a7-c756ac7fa0a2",
       "parameters": {
         "resume": "specificTime",
-        "dateTime": "={{ $('Validieren & Zeitpunkt').first().json.effectiveAt }}"
+        "dateTime": "={{ $('Validate & schedule').first().json.effectiveAt }}"
       },
-      "id": "1886ba21-0b6b-40f0-adca-1baa10ae4d27",
+      "id": "4ec390de-996f-4058-a328-6c52d3bf325a",
       "position": [
         1980,
         60
       ]
     },
     {
-      "name": "AD: Benutzer erneut lesen",
+      "name": "AD: Re-read user",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
         "method": "GET",
-        "url": "={{ 'http://samba-dc:8000/users/' + $('Validieren & Zeitpunkt').first().json.user.username }}",
+        "url": "={{ 'http://samba-dc:8000/users/' + $('Validate & schedule').first().json.user.username }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
@@ -297,53 +297,19 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "notes": "Aktueller Stand (Gruppen koennen sich geaendert haben)",
+      "notes": "Current state (groups may have changed)",
       "notesInFlow": true,
-      "id": "ae779d62-21a0-4762-a995-217c9ec9d18e",
+      "id": "f47d97b0-67fa-45ef-adb0-d4689e7cecb5",
       "position": [
         2200,
         -100
       ]
     },
     {
-      "name": "AD: Konto deaktivieren",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "parameters": {
-        "method": "POST",
-        "url": "={{ 'http://samba-dc:8000/users/' + $json.username + '/disable' }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "X-Correlation-Id",
-              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
-        }
-      },
-      "notes": "Nach dem Passwort-Reset (samba-tool setpassword aktiviert sonst wieder)",
-      "notesInFlow": true,
-      "id": "09940fe2-20ab-4f71-a928-60b14c751b71",
-      "position": [
-        2640,
-        -100
-      ]
-    },
-    {
-      "name": "AD: Passwort zufaellig setzen",
+      "name": "AD: Set random password",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -368,24 +334,58 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "notes": "Bekanntes Passwort wird wertlos",
+      "notes": "Any known password becomes worthless",
       "notesInFlow": true,
-      "id": "27ccd675-9ac1-49ae-a8cd-06826da3ab9f",
+      "id": "3f5b2d38-717e-4912-a9e4-fabe676ce4a6",
       "position": [
         2420,
         -100
       ]
     },
     {
-      "name": "AD: Alle Gruppen entfernen",
+      "name": "AD: Disable account",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'http://samba-dc:8000/users/' + $('AD: Benutzer erneut lesen').first().json.username + '/groups' }}",
+        "url": "={{ 'http://samba-dc:8000/users/' + $json.username + '/disable' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD API"
+        }
+      },
+      "notes": "After the password reset (samba-tool setpassword would re-enable it)",
+      "notesInFlow": true,
+      "id": "19e3b358-7fd8-4485-a968-b868130f4c88",
+      "position": [
+        2640,
+        -100
+      ]
+    },
+    {
+      "name": "AD: Remove all groups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://samba-dc:8000/users/' + $('AD: Re-read user').first().json.username + '/groups' }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
@@ -399,23 +399,23 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ remove: $('AD: Benutzer erneut lesen').first().json.groups }) }}",
+        "jsonBody": "={{ JSON.stringify({ remove: $('AD: Re-read user').first().json.groups }) }}",
         "options": {}
       },
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "id": "5cfa0742-1f4a-4e10-a517-91aa2bbbe67d",
+      "id": "ed527aba-6b03-48c9-a9c4-0b7b4acfea06",
       "position": [
         2860,
         -100
       ]
     },
     {
-      "name": "AD: Beschreibung setzen",
+      "name": "AD: Set description",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -434,23 +434,23 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ description: 'Ausgetreten ' + $('Validieren & Zeitpunkt').first().json.person.lastDay + ' | Zammad #' + $('Zammad: Offboarding-Ticket').first().json.number + ' | via n8n' }) }}",
+        "jsonBody": "={{ JSON.stringify({ description: 'Left ' + $('Validate & schedule').first().json.person.lastDay + ' | Zammad #' + $('Zammad: Offboarding ticket').first().json.number + ' | via n8n' }) }}",
         "options": {}
       },
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "id": "d02b335b-a7b8-4d37-ac6c-9f620035c244",
+      "id": "18e1f9df-5335-4db7-a4c7-93e351919b83",
       "position": [
         3080,
         -100
       ]
     },
     {
-      "name": "AD: Nach OU=Deaktiviert verschieben",
+      "name": "AD: Move to disabled OU",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -469,23 +469,38 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ ou: $('AD: Rollenmodell laden').first().json.disabledOu }) }}",
+        "jsonBody": "={{ JSON.stringify({ ou: $('AD: Load role model').first().json.disabledOu }) }}",
         "options": {}
       },
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "id": "cf110eba-a695-4140-a86b-712ba6822928",
+      "id": "c104bc0a-b187-46d6-af78-2f86ffc392a0",
       "position": [
         3300,
         -100
       ]
     },
     {
-      "name": "Zammad: Notiz Sperre erledigt",
+      "name": "Verify lock",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const u = $input.first().json;\nconst disabledOu = $('AD: Load role model').first().json.disabledOu;\nconst problems = [];\nif (u.enabled) problems.push('account is still ENABLED');\nif ((u.groups || []).length) problems.push('still in groups: ' + u.groups.join(', '));\nif ((u.ou || '').toLowerCase() !== disabledOu.toLowerCase()) problems.push('wrong OU: ' + u.ou);\n// Error -> error workflow -> high-priority ticket\nif (problems.length) throw new Error('Leaver verification failed for ' + u.username + ': ' + problems.join('; '));\nreturn [{ json: u }];\n"
+      },
+      "notes": "Defense in depth: check the end state",
+      "notesInFlow": true,
+      "id": "998f1b7a-e61b-4a1d-a413-476bc7d6a1ca",
+      "position": [
+        3520,
+        -100
+      ]
+    },
+    {
+      "name": "Zammad: Note lock completed",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -504,7 +519,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  ticket_id: $('Zammad: Offboarding-Ticket').first().json.id,\n  type: 'note',\n  internal: true,\n  content_type: 'text/html',\n  body: '<p>Automatische Sperre abgeschlossen (' + new Date().toISOString() + '):</p><ul><li>Konto deaktiviert: ' + (!$json.enabled) + '</li><li>Passwort auf Zufallswert gesetzt</li><li>Entfernte Gruppen: ' + ($('AD: Alle Gruppen entfernen').first().json.removed.join(', ') || '-') + '</li><li>Neue OU: ' + $json.ou + '</li></ul>'\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  ticket_id: $('Zammad: Offboarding ticket').first().json.id,\n  type: 'note',\n  internal: true,\n  content_type: 'text/html',\n  body: '<p>Automatic lock completed (' + new Date().toISOString() + '):</p><ul><li>Account disabled: ' + (!$json.enabled) + '</li><li>Password set to a random value</li><li>Removed groups: ' + ($('AD: Remove all groups').first().json.removed.join(', ') || '-') + '</li><li>New OU: ' + $json.ou + '</li></ul>'\n}) }}",
         "options": {}
       },
       "credentials": {
@@ -513,37 +528,22 @@
           "name": "JML Zammad API"
         }
       },
-      "id": "ba7287a8-9f35-4ac1-af89-bb607a8e257d",
+      "id": "e0940559-e4f8-4700-aea1-34e6fb86043c",
       "position": [
         3740,
         -100
       ]
     },
     {
-      "name": "Sperre verifizieren",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "parameters": {
-        "jsCode": "const u = $input.first().json;\nconst problems = [];\nif (u.enabled) problems.push('Konto ist noch AKTIV');\nif ((u.groups || []).length) problems.push('Noch Gruppen: ' + u.groups.join(', '));\nif (!/^OU=Deaktiviert/i.test(u.ou || '')) problems.push('Falsche OU: ' + u.ou);\n// Fehler -> Error Workflow -> Ticket mit hoher Prioritaet\nif (problems.length) throw new Error('Leaver-Verifikation fehlgeschlagen fuer ' + u.username + ': ' + problems.join('; '));\nreturn [{ json: u }];\n"
-      },
-      "notes": "Defense in Depth: Endzustand pruefen",
-      "notesInFlow": true,
-      "id": "6de32c04-9dbe-4525-a5a9-1f8f094cc6ca",
-      "position": [
-        3520,
-        -100
-      ]
-    },
-    {
-      "name": "Beschreibung",
+      "name": "Notes",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "parameters": {
-        "content": "## Leaver (Austritt)\n`POST /webhook/jml/leaver`\n\n1. Benutzer pruefen, Offboarding-Ticket anlegen\n2. Sofort (`immediate: true` oder letzter Tag erreicht) **oder** Wait bis letzter Tag 18:00\n3. Passwort auf Zufallswert, Konto deaktivieren, **alle** Gruppen entfernen\n4. Beschreibung mit Ticketnummer, Verschieben nach `OU=Deaktiviert`\n5. Endzustand verifizieren (sonst Fehler-Ticket)\n6. Abschlussnotiz im Ticket (Nachweis fuer Audit)",
+        "content": "## Leaver\n`POST /webhook/jml/leaver`\n\n1. Check user, create offboarding ticket\n2. Immediately (`immediate: true` or last day reached) **or** wait until the last day 18:00\n3. Random password, disable account, remove **all** groups\n4. Description with ticket number, move to `OU=Disabled`\n5. Verify the end state (otherwise error ticket)\n6. Closing note in the ticket (audit evidence)",
         "width": 520,
         "height": 300
       },
-      "id": "6446152d-5074-401f-ace5-52a1932b4b40",
+      "id": "adf58b42-269b-4380-a9d3-5fbc4de8750d",
       "position": [
         0,
         -420
@@ -555,197 +555,197 @@
       "main": [
         [
           {
-            "node": "AD: Rollenmodell laden",
+            "node": "AD: Load role model",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Rollenmodell laden": {
+    "AD: Load role model": {
       "main": [
         [
           {
-            "node": "AD: Benutzer lesen",
+            "node": "AD: Read user",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Benutzer lesen": {
+    "AD: Read user": {
       "main": [
         [
           {
-            "node": "Validieren & Zeitpunkt",
+            "node": "Validate & schedule",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Validieren & Zeitpunkt": {
+    "Validate & schedule": {
       "main": [
         [
           {
-            "node": "Eingabe gueltig?",
+            "node": "Input valid?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Eingabe gueltig?": {
+    "Input valid?": {
       "main": [
         [
           {
-            "node": "Ticket-Inhalt erstellen",
+            "node": "Build ticket content",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Antwort Fehler",
+            "node": "Respond error",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Ticket-Inhalt erstellen": {
+    "Build ticket content": {
       "main": [
         [
           {
-            "node": "Zammad: Offboarding-Ticket",
+            "node": "Zammad: Offboarding ticket",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Zammad: Offboarding-Ticket": {
+    "Zammad: Offboarding ticket": {
       "main": [
         [
           {
-            "node": "Antwort 202",
+            "node": "Respond 202",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Antwort 202": {
+    "Respond 202": {
       "main": [
         [
           {
-            "node": "Sofort sperren?",
+            "node": "Lock immediately?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Sofort sperren?": {
+    "Lock immediately?": {
       "main": [
         [
           {
-            "node": "AD: Benutzer erneut lesen",
+            "node": "AD: Re-read user",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Warten bis letzter Tag 18:00",
+            "node": "Wait until last day 18:00",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Warten bis letzter Tag 18:00": {
+    "Wait until last day 18:00": {
       "main": [
         [
           {
-            "node": "AD: Benutzer erneut lesen",
+            "node": "AD: Re-read user",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Benutzer erneut lesen": {
+    "AD: Re-read user": {
       "main": [
         [
           {
-            "node": "AD: Passwort zufaellig setzen",
+            "node": "AD: Set random password",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Passwort zufaellig setzen": {
+    "AD: Set random password": {
       "main": [
         [
           {
-            "node": "AD: Konto deaktivieren",
+            "node": "AD: Disable account",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Konto deaktivieren": {
+    "AD: Disable account": {
       "main": [
         [
           {
-            "node": "AD: Alle Gruppen entfernen",
+            "node": "AD: Remove all groups",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Alle Gruppen entfernen": {
+    "AD: Remove all groups": {
       "main": [
         [
           {
-            "node": "AD: Beschreibung setzen",
+            "node": "AD: Set description",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Beschreibung setzen": {
+    "AD: Set description": {
       "main": [
         [
           {
-            "node": "AD: Nach OU=Deaktiviert verschieben",
+            "node": "AD: Move to disabled OU",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Nach OU=Deaktiviert verschieben": {
+    "AD: Move to disabled OU": {
       "main": [
         [
           {
-            "node": "Sperre verifizieren",
+            "node": "Verify lock",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Sperre verifizieren": {
+    "Verify lock": {
       "main": [
         [
           {
-            "node": "Zammad: Notiz Sperre erledigt",
+            "node": "Zammad: Note lock completed",
             "type": "main",
             "index": 0
           }
@@ -759,6 +759,6 @@
     "saveManualExecutions": true
   },
   "pinData": {},
-  "versionId": "c95dc373-f341-470c-a4bc-ddfa0d2e6f37",
+  "versionId": "b39ca42a-b141-4b46-99c6-7b8ad1973030",
   "tags": []
 }

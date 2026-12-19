@@ -1,11 +1,11 @@
-// Erzeugt die n8n-Credentials (Klartext-JSON, wird von `n8n import:credentials`
-// verschluesselt in der DB abgelegt) aus Umgebungsvariablen. Die Datei landet
-// nur in einem temporaeren Verzeichnis und wird danach geloescht.
-// Die IDs sind fest, weil die Workflow-JSONs sie referenzieren.
+// Builds the n8n credentials (plain-text JSON; `n8n import:credentials` stores
+// them encrypted in the DB) from environment variables. The file only lives in
+// a temporary directory and is deleted afterwards.
+// The IDs are fixed because the workflow JSONs reference them.
 const need = (k) => {
   const v = process.env[k];
   if (!v || v.length < 24) {
-    console.error(`[n8n-credentials] ${k} fehlt oder ist zu kurz`);
+    console.error(`[n8n-credentials] ${k} is missing or too short`);
     process.exit(1);
   }
   return v;
@@ -14,7 +14,7 @@ const need = (k) => {
 const credentials = [
   {
     id: 'jmlAdApiCred0001',
-    name: 'JML AD-API',
+    name: 'JML AD API',
     type: 'httpHeaderAuth',
     data: { name: 'Authorization', value: `Bearer ${need('AD_API_TOKEN')}` },
   },
@@ -26,7 +26,7 @@ const credentials = [
   },
   {
     id: 'jmlWebhookCred01',
-    name: 'JML Webhook (HR-System)',
+    name: 'JML Webhook (HR system)',
     type: 'httpHeaderAuth',
     data: { name: 'X-JML-Token', value: need('JML_WEBHOOK_TOKEN') },
   },

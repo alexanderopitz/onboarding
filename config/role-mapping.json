@@ -1,32 +1,32 @@
 {
-  "_comment": "Birthright-Rollenmodell (RBAC): Abteilung -> OU + Gruppen. Single Source of Truth fuer AD-API (Gruppen/OUs anlegen, Allowlist) und n8n (Berechtigungen berechnen). Nach Aenderung: docker compose restart samba-dc",
+  "_comment": "Birthright role model (RBAC): department -> OU + groups. Single source of truth for the AD API (creates groups/OUs, enforces the allowlist) and for n8n (computes entitlements). After changing it run: docker compose restart samba-dc",
   "baseOu": "OU=Lab",
-  "usersOu": "OU=Mitarbeiter,OU=Lab",
-  "groupsOu": "OU=Gruppen,OU=Lab",
-  "disabledOu": "OU=Deaktiviert,OU=Lab",
+  "usersOu": "OU=Employees,OU=Lab",
+  "groupsOu": "OU=Groups,OU=Lab",
+  "disabledOu": "OU=Disabled,OU=Lab",
   "upnSuffix": "lab.internal",
   "mailDomain": "lab.internal",
-  "baselineGroups": ["GG_Alle_Mitarbeiter", "GG_VPN_Benutzer"],
+  "baselineGroups": ["GG_All_Employees", "GG_VPN_Users"],
   "departments": {
     "IT": {
-      "ou": "OU=IT,OU=Mitarbeiter,OU=Lab",
+      "ou": "OU=IT,OU=Employees,OU=Lab",
       "groups": ["GG_IT", "GG_IT_Tools"]
     },
-    "Vertrieb": {
-      "ou": "OU=Vertrieb,OU=Mitarbeiter,OU=Lab",
-      "groups": ["GG_Vertrieb", "GG_CRM_Benutzer"]
+    "Sales": {
+      "ou": "OU=Sales,OU=Employees,OU=Lab",
+      "groups": ["GG_Sales", "GG_CRM_Users"]
     },
-    "Finanzen": {
-      "ou": "OU=Finanzen,OU=Mitarbeiter,OU=Lab",
-      "groups": ["GG_Finanzen", "GG_ERP_Buchhaltung"]
+    "Finance": {
+      "ou": "OU=Finance,OU=Employees,OU=Lab",
+      "groups": ["GG_Finance", "GG_ERP_Accounting"]
     },
-    "Personal": {
-      "ou": "OU=Personal,OU=Mitarbeiter,OU=Lab",
-      "groups": ["GG_Personal", "GG_HR_Portal"]
+    "HR": {
+      "ou": "OU=HR,OU=Employees,OU=Lab",
+      "groups": ["GG_HR", "GG_HR_Portal"]
     }
   },
   "jobTitleGroups": {
-    "Teamleitung": ["GG_Teamleitung"],
-    "Abteilungsleitung": ["GG_Teamleitung", "GG_Abteilungsleitung"]
+    "Team Lead": ["GG_Team_Leads"],
+    "Head of": ["GG_Team_Leads", "GG_Department_Heads"]
   }
 }

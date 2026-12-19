@@ -1,6 +1,6 @@
 {
   "id": "jmlMoverFlow0001",
-  "name": "JML - Mover (Wechsel)",
+  "name": "JML - Mover",
   "active": true,
   "nodes": [
     {
@@ -18,7 +18,7 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlWebhookCred01",
-          "name": "JML Webhook (HR-System)"
+          "name": "JML Webhook (HR system)"
         }
       },
       "id": "cf45c7ec-0ffd-4b38-a172-11ddca0c069f",
@@ -28,7 +28,7 @@
       ]
     },
     {
-      "name": "AD: Rollenmodell laden",
+      "name": "AD: Load role model",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -50,17 +50,17 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "id": "523f7d1b-9b8b-4824-a311-8997256b93cc",
+      "id": "ef2c8ce5-a0dc-422c-ad2d-b3cc01cb4a75",
       "position": [
         220,
         0
       ]
     },
     {
-      "name": "AD: Benutzer lesen",
+      "name": "AD: Read user",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -89,32 +89,32 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "id": "ac4590e1-b619-42d9-a75f-13d41ecd336f",
+      "id": "86e8065e-d0da-4637-aa93-dee23c0948e5",
       "position": [
         440,
         0
       ]
     },
     {
-      "name": "Validieren & Rechte-Diff",
+      "name": "Validate & access diff",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst deDate = (d) => d ? d.split('-').reverse().join('.') : '';\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst body = $('Webhook Mover').first().json.body || {};\nconst roles = $('AD: Rollenmodell laden').first().json;\nconst res = $('AD: Benutzer lesen').first().json;\nconst errors = [];\nlet httpStatus = 400;\nconst p = {\n  username: s(body.username).toLowerCase(),\n  newDepartment: s(body.newDepartment),\n  newJobTitle: s(body.newJobTitle),\n  effectiveDate: s(body.effectiveDate) || today,\n  managerEmail: s(body.managerEmail).toLowerCase(),\n};\nconst user = res.statusCode === 200 ? res.body : null;\nif (!user) { errors.push('Benutzer ' + p.username + ' nicht gefunden'); httpStatus = 404; }\nelse {\n  if (!user.managed) { errors.push('Konto liegt ausserhalb der verwalteten OU'); httpStatus = 403; }\n  if (!user.enabled) errors.push('Konto ist deaktiviert (Leaver?) - Wechsel nicht moeglich');\n}\nif (!roles.departments[p.newDepartment]) errors.push(\"Unbekannte Abteilung '\" + p.newDepartment + \"'\");\nif (!isDate(p.effectiveDate)) errors.push('effectiveDate muss YYYY-MM-DD sein');\nif (!isMail(p.managerEmail)) errors.push('managerEmail fehlt oder ist ungueltig');\nif (errors.length) return [{ json: { valid: false, errors, httpStatus } }];\n\nconst newTitle = p.newJobTitle || user.jobTitle || '';\nconst target = birthright(roles, p.newDepartment, newTitle);\nconst managed = managedGroups(roles);\nconst current = user.groups || [];\n// Alles Verwaltete, das nicht zur neuen Rolle gehoert, wird entzogen (kein Privilege Creep)\nconst toRemove = current.filter((g) => managed.has(g) && !target.includes(g));\nconst toAdd = target.filter((g) => !current.includes(g));\n// Nicht verwaltete Gruppen werden NICHT automatisch entfernt, aber zur Pruefung gemeldet\nconst unmanaged = current.filter((g) => !managed.has(g) && g !== 'Domain Users');\nreturn [{ json: {\n  valid: true, person: p, user, newTitle,\n  newOu: roles.departments[p.newDepartment].ou,\n  toAdd, toRemove, unmanaged,\n} }];\n"
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst body = $('Webhook Mover').first().json.body || {};\nconst roles = $('AD: Load role model').first().json;\nconst res = $('AD: Read user').first().json;\nconst errors = [];\nlet httpStatus = 400;\nconst p = {\n  username: s(body.username).toLowerCase(),\n  newDepartment: s(body.newDepartment),\n  newJobTitle: s(body.newJobTitle),\n  effectiveDate: s(body.effectiveDate) || today,\n  managerEmail: s(body.managerEmail).toLowerCase(),\n};\nconst user = res.statusCode === 200 ? res.body : null;\nif (!user) { errors.push('User ' + p.username + ' not found'); httpStatus = 404; }\nelse {\n  if (!user.managed) { errors.push('Account is outside the managed OU'); httpStatus = 403; }\n  if (!user.enabled) errors.push('Account is disabled (leaver?) - move not possible');\n}\nif (!roles.departments[p.newDepartment]) errors.push(\"Unknown department '\" + p.newDepartment + \"'\");\nif (!isDate(p.effectiveDate)) errors.push('effectiveDate must be YYYY-MM-DD');\nif (!isMail(p.managerEmail)) errors.push('managerEmail is missing or invalid');\nif (errors.length) return [{ json: { valid: false, errors, httpStatus } }];\n\nconst newTitle = p.newJobTitle || user.jobTitle || '';\nconst target = birthright(roles, p.newDepartment, newTitle);\nconst managed = managedGroups(roles);\nconst current = user.groups || [];\n// Everything managed that does not belong to the new role is revoked (no privilege creep)\nconst toRemove = current.filter((g) => managed.has(g) && !target.includes(g));\nconst toAdd = target.filter((g) => !current.includes(g));\n// Unmanaged groups are NOT removed automatically but reported for review\nconst unmanaged = current.filter((g) => !managed.has(g) && g !== 'Domain Users');\nreturn [{ json: {\n  valid: true, person: p, user, newTitle,\n  newOu: roles.departments[p.newDepartment].ou,\n  toAdd, toRemove, unmanaged,\n} }];\n"
       },
-      "notes": "Soll/Ist-Abgleich der Gruppen",
+      "notes": "Target vs. current group comparison",
       "notesInFlow": true,
-      "id": "3a61f9ca-6c9f-4df4-a806-e94a8fbdddd7",
+      "id": "925239fa-00a2-4548-a9ff-956840bd5bf5",
       "position": [
         660,
         0
       ]
     },
     {
-      "name": "Eingabe gueltig?",
+      "name": "Input valid?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "parameters": {
@@ -126,7 +126,7 @@
           },
           "conditions": [
             {
-              "id": "4be43956-7875-4c60-a8b8-d6f9a0220deb",
+              "id": "b8d0d789-29e4-4204-a025-93902641e7a9",
               "leftValue": "={{ $json.valid }}",
               "rightValue": "",
               "operator": {
@@ -140,14 +140,14 @@
         },
         "options": {}
       },
-      "id": "2eaa1eb7-d8d9-41d5-a739-abe9632b6625",
+      "id": "597d552a-8f91-4fd2-ada8-a1e4ebf1fe13",
       "position": [
         880,
         0
       ]
     },
     {
-      "name": "Antwort Fehler",
+      "name": "Respond error",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "parameters": {
@@ -157,14 +157,14 @@
           "responseCode": "={{ $json.httpStatus }}"
         }
       },
-      "id": "382b10e4-b0ec-4812-a0c2-62ddd16df435",
+      "id": "71ed26ec-9102-4306-a9e0-a5a0575aa5a1",
       "position": [
         1100,
         200
       ]
     },
     {
-      "name": "AD: In neue OU verschieben",
+      "name": "AD: Move to new OU",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -189,22 +189,22 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "id": "98b0ab26-2115-44ac-a314-590c7d8a106c",
+      "id": "73542676-c218-4fb6-aa2c-31be295b6750",
       "position": [
         1100,
         -100
       ]
     },
     {
-      "name": "AD: Attribute aktualisieren",
+      "name": "AD: Update attributes",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
         "method": "PATCH",
-        "url": "={{ 'http://samba-dc:8000/users/' + $('Validieren & Rechte-Diff').first().json.user.username }}",
+        "url": "={{ 'http://samba-dc:8000/users/' + $('Validate & access diff').first().json.user.username }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
@@ -218,28 +218,28 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ department: $('Validieren & Rechte-Diff').first().json.person.newDepartment, jobTitle: $('Validieren & Rechte-Diff').first().json.newTitle }) }}",
+        "jsonBody": "={{ JSON.stringify({ department: $('Validate & access diff').first().json.person.newDepartment, jobTitle: $('Validate & access diff').first().json.newTitle }) }}",
         "options": {}
       },
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "id": "6afca23c-9d10-4ace-acfa-cc8544ceeae7",
+      "id": "a9e3ddd1-3d96-4452-a83a-e33eb4267452",
       "position": [
         1320,
         -100
       ]
     },
     {
-      "name": "AD: Gruppen anpassen",
+      "name": "AD: Adjust groups",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'http://samba-dc:8000/users/' + $('Validieren & Rechte-Diff').first().json.user.username + '/groups' }}",
+        "url": "={{ 'http://samba-dc:8000/users/' + $('Validate & access diff').first().json.user.username + '/groups' }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
@@ -253,36 +253,36 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ add: $('Validieren & Rechte-Diff').first().json.toAdd, remove: $('Validieren & Rechte-Diff').first().json.toRemove }) }}",
+        "jsonBody": "={{ JSON.stringify({ add: $('Validate & access diff').first().json.toAdd, remove: $('Validate & access diff').first().json.toRemove }) }}",
         "options": {}
       },
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlAdApiCred0001",
-          "name": "JML AD-API"
+          "name": "JML AD API"
         }
       },
-      "id": "cf97575d-e3d1-4d89-a505-b2c4bce742ce",
+      "id": "b048053d-a571-4e48-a39f-5c27b1e628b8",
       "position": [
         1540,
         -100
       ]
     },
     {
-      "name": "Ticket-Inhalt erstellen",
+      "name": "Build ticket content",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst deDate = (d) => d ? d.split('-').reverse().join('.') : '';\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst v = $('Validieren & Rechte-Diff').first().json;\nconst r = $input.first().json;\nconst u = v.user;\nconst body = [\n  '<p>Abteilungs-/Rollenwechsel fuer <b>' + esc(u.displayName) + '</b> (<code>' + esc(u.username) + '</code>), wirksam ab ' + esc(deDate(v.person.effectiveDate)) + '</p>',\n  '<ul>',\n  '<li>Abteilung: ' + esc(u.department) + ' &rarr; <b>' + esc(v.person.newDepartment) + '</b></li>',\n  '<li>Funktion: ' + esc(u.jobTitle) + ' &rarr; <b>' + esc(v.newTitle) + '</b></li>',\n  '<li>OU: <code>' + esc(u.ou) + '</code> &rarr; <code>' + esc(r.ou) + '</code></li>',\n  '</ul>',\n  '<p><b>Hinzugefuegt:</b></p>' + (r.added.length ? '<ul>' + r.added.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '<p>-</p>'),\n  '<p><b>Entzogen (alte Rolle):</b></p>' + (r.removed.length ? '<ul>' + r.removed.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '<p>-</p>'),\n  (v.unmanaged.length ? '<p><b>&#9888; Nicht verwaltete Gruppen - bitte im Access Review pruefen:</b></p>' + '<ul>' + v.unmanaged.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : ''),\n  '<p><b>Checkliste:</b></p><ul>',\n  '<li>[ ] Berechtigungen in Fachanwendungen der alten Abteilung entziehen</li>',\n  '<li>[ ] Freigaben/Postfaecher der alten Abteilung pruefen</li>',\n  '<li>[ ] Neue Vorgesetzte Person bestaetigt die Zugriffe</li>',\n  '</ul><p><i>Automatisch erstellt durch n8n (JML-Automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Wechsel: ' + u.displayName + ' (' + u.department + ' -> ' + v.person.newDepartment + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + v.person.managerEmail,\n  priority: '2 normal',\n  state: 'new',\n  tags: 'jml,mover,' + v.person.newDepartment.toLowerCase(),\n  article: { subject: 'Wechsel ' + u.displayName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst v = $('Validate & access diff').first().json;\nconst r = $input.first().json;\nconst u = v.user;\nconst body = [\n  '<p>Department/role change for <b>' + esc(u.displayName) + '</b> (<code>' + esc(u.username) + '</code>), effective ' + esc(v.person.effectiveDate) + '</p>',\n  '<ul>',\n  '<li>Department: ' + esc(u.department) + ' &rarr; <b>' + esc(v.person.newDepartment) + '</b></li>',\n  '<li>Job title: ' + esc(u.jobTitle) + ' &rarr; <b>' + esc(v.newTitle) + '</b></li>',\n  '<li>OU: <code>' + esc(u.ou) + '</code> &rarr; <code>' + esc(r.ou) + '</code></li>',\n  '</ul>',\n  '<p><b>Added:</b></p>' + (r.added.length ? '<ul>' + r.added.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '<p>-</p>'),\n  '<p><b>Revoked (previous role):</b></p>' + (r.removed.length ? '<ul>' + r.removed.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '<p>-</p>'),\n  (v.unmanaged.length ? '<p><b>&#9888; Unmanaged groups - please check in an access review:</b></p>' + '<ul>' + v.unmanaged.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : ''),\n  '<p><b>Checklist:</b></p><ul>',\n  '<li>[ ] Revoke access to business applications of the previous department</li>',\n  '<li>[ ] Review shares/mailboxes of the previous department</li>',\n  '<li>[ ] New manager confirms the access rights</li>',\n  '</ul><p><i>Created automatically by n8n (JML automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Move: ' + u.displayName + ' (' + u.department + ' -> ' + v.person.newDepartment + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + v.person.managerEmail,\n  priority: '2 normal',\n  state: 'new',\n  tags: 'jml,mover,' + v.person.newDepartment.toLowerCase(),\n  article: { subject: 'Move ' + u.displayName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
       },
-      "id": "49f55980-4fde-4831-ac6d-41adaca3b835",
+      "id": "4262d6fd-a8a3-4ea4-ab51-b9af9c4ca206",
       "position": [
         1760,
         -100
       ]
     },
     {
-      "name": "Zammad: Wechsel-Ticket",
+      "name": "Zammad: Move ticket",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -310,39 +310,39 @@
           "name": "JML Zammad API"
         }
       },
-      "id": "7c759d56-921f-4a74-a86c-1084c936b086",
+      "id": "5d589c64-2211-4ffc-a10f-243267e8e27e",
       "position": [
         1980,
         -100
       ]
     },
     {
-      "name": "Antwort 200",
+      "name": "Respond 200",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({\n  status: 'moved',\n  username: $('AD: Gruppen anpassen').first().json.username,\n  ou: $('AD: Gruppen anpassen').first().json.ou,\n  added: $('AD: Gruppen anpassen').first().json.added,\n  removed: $('AD: Gruppen anpassen').first().json.removed,\n  unmanagedForReview: $('Validieren & Rechte-Diff').first().json.unmanaged,\n  ticket: { id: $json.id, number: $json.number }\n}) }}",
+        "responseBody": "={{ JSON.stringify({\n  status: 'moved',\n  username: $('AD: Adjust groups').first().json.username,\n  ou: $('AD: Adjust groups').first().json.ou,\n  added: $('AD: Adjust groups').first().json.added,\n  removed: $('AD: Adjust groups').first().json.removed,\n  unmanagedForReview: $('Validate & access diff').first().json.unmanaged,\n  ticket: { id: $json.id, number: $json.number }\n}) }}",
         "options": {
           "responseCode": 200
         }
       },
-      "id": "e1b25302-e496-4e3e-aa67-a7f67c347813",
+      "id": "b33ee36c-6818-4c2b-a0b2-a3a5d16b7f14",
       "position": [
         2200,
         -100
       ]
     },
     {
-      "name": "Beschreibung",
+      "name": "Notes",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "parameters": {
-        "content": "## Mover (Wechsel)\n`POST /webhook/jml/mover`\n\n1. Benutzer + Rollenmodell laden\n2. Soll/Ist-Abgleich: neue Birthright-Gruppen hinzufuegen, **alte verwaltete Gruppen entziehen** (verhindert Privilege Creep)\n3. OU verschieben, Abteilung/Titel aktualisieren\n4. Ticket mit Rechte-Diff + Hinweis auf nicht verwaltete Gruppen (Access Review)",
+        "content": "## Mover\n`POST /webhook/jml/mover`\n\n1. Load user + role model\n2. Target vs. current: add new birthright groups, **revoke old managed groups** (prevents privilege creep)\n3. Move OU, update department/title\n4. Ticket with access diff + unmanaged groups for access review",
         "width": 520,
         "height": 280
       },
-      "id": "40396e2d-dc76-48a3-a971-4b2f852a5005",
+      "id": "fd354d80-e537-4e9d-a721-07f3f6d7f903",
       "position": [
         0,
         -400
@@ -354,113 +354,113 @@
       "main": [
         [
           {
-            "node": "AD: Rollenmodell laden",
+            "node": "AD: Load role model",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Rollenmodell laden": {
+    "AD: Load role model": {
       "main": [
         [
           {
-            "node": "AD: Benutzer lesen",
+            "node": "AD: Read user",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Benutzer lesen": {
+    "AD: Read user": {
       "main": [
         [
           {
-            "node": "Validieren & Rechte-Diff",
+            "node": "Validate & access diff",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Validieren & Rechte-Diff": {
+    "Validate & access diff": {
       "main": [
         [
           {
-            "node": "Eingabe gueltig?",
+            "node": "Input valid?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Eingabe gueltig?": {
+    "Input valid?": {
       "main": [
         [
           {
-            "node": "AD: In neue OU verschieben",
+            "node": "AD: Move to new OU",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Antwort Fehler",
+            "node": "Respond error",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: In neue OU verschieben": {
+    "AD: Move to new OU": {
       "main": [
         [
           {
-            "node": "AD: Attribute aktualisieren",
+            "node": "AD: Update attributes",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Attribute aktualisieren": {
+    "AD: Update attributes": {
       "main": [
         [
           {
-            "node": "AD: Gruppen anpassen",
+            "node": "AD: Adjust groups",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AD: Gruppen anpassen": {
+    "AD: Adjust groups": {
       "main": [
         [
           {
-            "node": "Ticket-Inhalt erstellen",
+            "node": "Build ticket content",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Ticket-Inhalt erstellen": {
+    "Build ticket content": {
       "main": [
         [
           {
-            "node": "Zammad: Wechsel-Ticket",
+            "node": "Zammad: Move ticket",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Zammad: Wechsel-Ticket": {
+    "Zammad: Move ticket": {
       "main": [
         [
           {
-            "node": "Antwort 200",
+            "node": "Respond 200",
             "type": "main",
             "index": 0
           }
@@ -474,6 +474,6 @@
     "saveManualExecutions": true
   },
   "pinData": {},
-  "versionId": "e0f9268b-5a79-42a3-989b-265ec64a986f",
+  "versionId": "4f96d384-2a36-4349-93f0-a9356cbdafda",
   "tags": []
 }

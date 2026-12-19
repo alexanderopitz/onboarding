@@ -1,5 +1,5 @@
-# Samba AD DC fuer das JML-Lab (Ersatz fuer ein echtes Active Directory)
-# + schlanke "AD-API" (Python stdlib), ueber die n8n Konten verwaltet.
+# Samba AD DC for the JML lab (stand-in for a real Active Directory)
+# + a lean "AD API" (Python stdlib) that n8n uses to manage accounts.
 FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -16,7 +16,7 @@ COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY ad_api.py /opt/ad-api/ad_api.py
 RUN chmod 0755 /usr/local/bin/entrypoint.sh
 
-# 53 DNS, 88 Kerberos, 389/636 LDAP(S), 445 SMB, 8000 AD-API (nur im Docker-Netz)
+# 53 DNS, 88 Kerberos, 389/636 LDAP(S), 445 SMB, 8000 AD API (Docker network only)
 EXPOSE 53 88 389 636 445 8000
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 \

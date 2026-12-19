@@ -1,157 +1,157 @@
 # Workflows
 
-Alle Workflows liegen als exportiertes n8n-JSON in [`workflows/`](../workflows) und werden beim ersten Start automatisch importiert.
+All workflows are stored as exported n8n JSON in [`workflows/`](../workflows) and are imported automatically on the first start.
 
-| Datei | Workflow | ID | Trigger |
+| File | Workflow | ID | Trigger |
 |---|---|---|---|
-| `00-jml-fehlerbehandlung.json` | JML - Fehlerbehandlung | `jmlErrorHandler1` | Error Trigger |
-| `01-jml-joiner.json` | JML - Joiner (Eintritt) | `jmlJoinerFlow001` | `POST /webhook/jml/joiner` |
-| `02-jml-mover.json` | JML - Mover (Wechsel) | `jmlMoverFlow0001` | `POST /webhook/jml/mover` |
-| `03-jml-leaver.json` | JML - Leaver (Austritt) | `jmlLeaverFlow001` | `POST /webhook/jml/leaver` |
+| `00-jml-error-handler.json` | JML - Error Handler | `jmlErrorHandler1` | Error Trigger |
+| `01-jml-joiner.json` | JML - Joiner | `jmlJoinerFlow001` | `POST /webhook/jml/joiner` |
+| `02-jml-mover.json` | JML - Mover | `jmlMoverFlow0001` | `POST /webhook/jml/mover` |
+| `03-jml-leaver.json` | JML - Leaver | `jmlLeaverFlow001` | `POST /webhook/jml/leaver` |
 
-**Gemeinsame Prinzipien**
+**Common principles**
 
-- **Authentifizierung:** Webhooks verlangen den Header `X-JML-Token` (Credential *JML Webhook (HR-System)*). Bei falschem Token antwortet n8n mit `403`.
-- **Validierung zuerst:** Ungültige Eingaben werden mit `400` und einer Fehlerliste abgelehnt, bevor sich etwas im AD ändert.
-- **Rollenmodell zur Laufzeit:** Jeder Workflow lädt `GET /roles` von der AD-API. Gruppen und OUs stehen also nicht fest im Workflow.
-- **Korrelation:** Jeder AD-Aufruf sendet `X-Correlation-Id: n8n:<Workflow>:exec-<ID>`. Damit lässt sich jeder Eintrag im Audit-Log einer n8n-Execution zuordnen.
-- **Fehler:** Alle Workflows haben `JML - Fehlerbehandlung` als *Error Workflow* eingetragen.
+- **Authentication:** Webhooks require the header `X-JML-Token` (credential *JML Webhook (HR system)*). With a wrong token n8n answers `403`.
+- **Validate first:** Invalid input is rejected with `400` and a list of errors before anything changes in AD.
+- **Role model at runtime:** Every workflow loads `GET /roles` from the AD API, so groups and OUs are not hard-coded in the workflow.
+- **Correlation:** Every AD call sends `X-Correlation-Id: n8n:<workflow>:exec-<id>`. Each audit log entry can be traced back to an n8n execution.
+- **Errors:** All workflows have `JML - Error Handler` set as their *error workflow*.
 
-**Credentials** (werden aus `.env` erzeugt, Typ *Header Auth*)
+**Credentials** (generated from `.env`, type *Header Auth*)
 
 | Name | ID | Header |
 |---|---|---|
-| JML AD-API | `jmlAdApiCred0001` | `Authorization: Bearer <AD_API_TOKEN>` |
+| JML AD API | `jmlAdApiCred0001` | `Authorization: Bearer <AD_API_TOKEN>` |
 | JML Zammad API | `jmlZammadCred001` | `Authorization: Token token=<ZAMMAD_API_TOKEN>` |
-| JML Webhook (HR-System) | `jmlWebhookCred01` | `X-JML-Token: <JML_WEBHOOK_TOKEN>` |
+| JML Webhook (HR system) | `jmlWebhookCred01` | `X-JML-Token: <JML_WEBHOOK_TOKEN>` |
 
 ---
 
-## 1. Joiner (Eintritt)
+## 1. Joiner
 
 ```mermaid
 flowchart LR
-    A[Webhook Joiner] --> B[AD: Rollenmodell laden] --> C[Validieren & RBAC] --> D{gültig?}
-    D -- nein --> R400[Antwort 400]
-    D -- ja --> E[AD: Freien Benutzernamen ermitteln] --> F[AD: Konto anlegen] --> G[Ergebnis prüfen] --> H{neu?}
-    H -- nein --> R409[Antwort 409]
-    H -- ja --> I[AD: Gruppen zuweisen] --> J[Ticket-Inhalt erstellen] --> K[Zammad: Onboarding-Ticket]
-    K --> L[Zammad: Interne Notiz Passwort] --> R201[Antwort 201] --> M{Start in Zukunft?}
-    M -- ja --> N[Warten bis Starttag 07:00] --> O[AD: Konto aktivieren] --> P[Zammad: Notiz]
+    A[Webhook Joiner] --> B[AD: Load role model] --> C[Validate & RBAC] --> D{valid?}
+    D -- no --> R400[Respond 400]
+    D -- yes --> E[AD: Find free username] --> F[AD: Create account] --> G[Check result] --> H{new?}
+    H -- no --> R409[Respond 409]
+    H -- yes --> I[AD: Assign groups] --> J[Build ticket content] --> K[Zammad: Onboarding ticket]
+    K --> L[Zammad: Internal note password] --> R201[Respond 201] --> M{start in future?}
+    M -- yes --> N[Wait until start date 07:00] --> O[AD: Enable account] --> P[Zammad: Note]
 ```
 
-**Eingabe**
+**Input**
 
 ```json
 {
   "employeeId": "P-10042",
   "firstName": "Jürgen",
   "lastName": "Müller-Lüdenscheidt",
-  "department": "Vertrieb",
+  "department": "Sales",
   "jobTitle": "Account Manager",
   "startDate": "2026-01-05",
-  "managerEmail": "chefin.vertrieb@lab.internal"
+  "managerEmail": "head.of.sales@lab.internal"
 }
 ```
 
-**Logik**
+**Logic**
 
-1. **Benutzername:** `vorname.nachname` in Kleinbuchstaben. Umlaute werden umgeschrieben (ä→ae, ß→ss), andere Akzente entfernt, maximal 20 Zeichen (`sAMAccountName`). Ist der Name vergeben, liefert die AD-API `name2`, `name3` usw.
-2. **Birthright-Gruppen:** `baselineGroups` + Gruppen der Abteilung + Gruppen, deren Schlüssel im Jobtitel vorkommt (z. B. „Teamleitung“).
-3. **Konto:** wird in der OU der Abteilung angelegt, mit zufälligem 20-stelligem Initialpasswort und *Passwort bei nächster Anmeldung ändern*.
-4. **Idempotenz:** Gibt es die `employeeId` schon, antwortet der Workflow mit `409` und ändert nichts. Wiederholte Webhooks erzeugen also keine Doppelkonten.
-5. **Starttermin in der Zukunft:** Das Konto wird **deaktiviert** angelegt. Ein *Wait*-Node wartet bis zum Starttag 07:00 und aktiviert es dann. Die Execution bleibt so lange in der n8n-DB gespeichert.
+1. **Username:** `firstname.lastname` in lower case. German umlauts are transliterated (ä→ae, ß→ss), other accents are stripped, max. 20 characters (`sAMAccountName`). If the name is taken, the AD API returns `name2`, `name3` and so on.
+2. **Birthright groups:** `baselineGroups` + the department's groups + groups whose key appears in the job title (e.g. "Team Lead", "Head of").
+3. **Account:** created in the department's OU with a random 20-character initial password and *must change password at next logon*.
+4. **Idempotency:** If the `employeeId` already exists, the workflow answers `409` and changes nothing. Repeated webhooks never create duplicate accounts.
+5. **Start date in the future:** The account is created **disabled**. A *Wait* node waits until the start date at 07:00 and then enables it. The execution stays stored in the n8n database until then.
 
-**Antworten**
+**Responses**
 
 | Code | Body |
 |---|---|
-| `201` | `{status:"created", username, mail, enabled, activateAt, groups, ticket:{id, number}}` (ohne Passwort) |
+| `201` | `{status:"created", username, mail, enabled, activateAt, groups, ticket:{id, number}}` (no password) |
 | `400` | `{status:"rejected", errors:[...]}` |
 | `409` | `{status:"exists", username}` |
-| `500` | Fehler im Ablauf, dazu ein Fehler-Ticket in Zammad |
+| `500` | Failure during the run, plus an error ticket in Zammad |
 
 ---
 
-## 2. Mover (Wechsel)
+## 2. Mover
 
 ```mermaid
 flowchart LR
-    A[Webhook Mover] --> B[Rollenmodell] --> C[AD: Benutzer lesen] --> D[Validieren & Rechte-Diff] --> E{gültig?}
-    E -- nein --> RE[Antwort 400/403/404]
-    E -- ja --> F[AD: In neue OU verschieben] --> G[AD: Attribute aktualisieren] --> H[AD: Gruppen anpassen] --> I[Ticket-Inhalt] --> J[Zammad: Wechsel-Ticket] --> R[Antwort 200]
+    A[Webhook Mover] --> B[Role model] --> C[AD: Read user] --> D[Validate & access diff] --> E{valid?}
+    E -- no --> RE[Respond 400/403/404]
+    E -- yes --> F[AD: Move to new OU] --> G[AD: Update attributes] --> H[AD: Adjust groups] --> I[Ticket content] --> J[Zammad: Move ticket] --> R[Respond 200]
 ```
 
-**Eingabe**
+**Input**
 
 ```json
 {
   "username": "juergen.mueller-lued",
   "newDepartment": "IT",
-  "newJobTitle": "Teamleitung Service Desk",
+  "newJobTitle": "Team Lead Service Desk",
   "effectiveDate": "2027-01-01",
-  "managerEmail": "leitung.it@lab.internal"
+  "managerEmail": "head.of.it@lab.internal"
 }
 ```
 
-**Rechte-Diff (Kern des Mover-Prozesses)**
+**Access diff (the core of the mover process)**
 
 ```
-Soll   = Birthright(neue Abteilung, neuer Titel)
-Ist    = aktuelle Gruppen des Kontos
-Add    = Soll − Ist
-Remove = (Ist ∩ verwaltete Gruppen) − Soll     ← alte Rechte werden ENTZOGEN
-Review = Ist − verwaltete Gruppen               ← manuell vergebene Gruppen: nur melden
+Target = birthright(new department, new title)
+Current = current groups of the account
+Add    = Target − Current
+Remove = (Current ∩ managed groups) − Target   ← old access is REVOKED
+Review = Current − managed groups              ← manually granted groups: report only
 ```
 
-So sammeln sich bei Abteilungswechseln keine Rechte an (*Privilege Creep*). Gruppen außerhalb des Rollenmodells entfernt der Workflow nicht selbst. Sie erscheinen im Ticket als Punkt für das Access Review.
+This prevents access from piling up across department changes (*privilege creep*). The workflow does not remove groups outside the role model itself. They show up in the ticket as an access review item.
 
-Abgelehnt werden: unbekannter Benutzer (`404`), Konten außerhalb von `OU=Lab` (`403`, z. B. `Administrator`) und deaktivierte Konten.
+Rejected: unknown user (`404`), accounts outside `OU=Lab` (`403`, e.g. `Administrator`), and disabled accounts.
 
-**Antwort `200`:** `{status:"moved", username, ou, added, removed, unmanagedForReview, ticket}`
+**Response `200`:** `{status:"moved", username, ou, added, removed, unmanagedForReview, ticket}`
 
-> `effectiveDate` wird im Ticket dokumentiert, der Wechsel läuft aber sofort. Für einen späteren Stichtag lässt sich wie beim Joiner ein *Wait*-Node einfügen.
+> `effectiveDate` is recorded in the ticket, but the move runs immediately. For a later cut-off date, add a *Wait* node as in the joiner.
 
 ---
 
-## 3. Leaver (Austritt)
+## 3. Leaver
 
 ```mermaid
 flowchart LR
-    A[Webhook Leaver] --> B[Rollenmodell] --> C[AD: Benutzer lesen] --> D[Validieren & Zeitpunkt] --> E{gültig?}
-    E -- nein --> RE[Antwort Fehler]
-    E -- ja --> F[Ticket-Inhalt] --> G[Zammad: Offboarding-Ticket] --> R[Antwort 202] --> H{sofort?}
-    H -- nein --> W[Warten bis letzter Tag 18:00] --> I
-    H -- ja --> I[AD: Benutzer erneut lesen]
-    I --> J[Passwort zufällig setzen] --> K[Konto deaktivieren] --> L[Alle Gruppen entfernen] --> M[Beschreibung setzen] --> N[Nach OU=Deaktiviert] --> V[Sperre verifizieren] --> Z[Zammad: Notiz]
+    A[Webhook Leaver] --> B[Role model] --> C[AD: Read user] --> D[Validate & schedule] --> E{valid?}
+    E -- no --> RE[Respond error]
+    E -- yes --> F[Ticket content] --> G[Zammad: Offboarding ticket] --> R[Respond 202] --> H{immediately?}
+    H -- no --> W[Wait until last day 18:00] --> I
+    H -- yes --> I[AD: Re-read user]
+    I --> J[Set random password] --> K[Disable account] --> L[Remove all groups] --> M[Set description] --> N[Move to disabled OU] --> V[Verify lock] --> Z[Zammad: Note]
 ```
 
-**Eingabe**
+**Input**
 
 ```json
 {
   "username": "juergen.mueller-lued",
   "lastDay": "2027-01-31",
-  "reason": "Eigenkündigung",
+  "reason": "Resignation",
   "immediate": true,
-  "managerEmail": "leitung.it@lab.internal"
+  "managerEmail": "head.of.it@lab.internal"
 }
 ```
 
-- `immediate: true` (fristlose Kündigung, Sicherheitsvorfall) oder `lastDay` heute bzw. in der Vergangenheit: Die Sperre läuft **sofort**, das Ticket bekommt Priorität *high*.
-- Sonst wartet der Workflow bis `lastDay` 18:00 und liest den Benutzer **danach neu ein**, weil sich Gruppen in der Zwischenzeit geändert haben können.
-- **Reihenfolge:** Das Passwort wird *vor* der Deaktivierung zurückgesetzt, weil `samba-tool setpassword` ein deaktiviertes Konto wieder aktiviert (siehe [Security → Lessons Learned](security.md#lessons-learned)).
-- **Verifikation:** Der Node *Sperre verifizieren* prüft am Ende: Konto deaktiviert, keine Gruppen mehr, OU stimmt. Weicht etwas ab, bricht er mit einem Fehler ab und es entsteht ein Fehler-Ticket mit hoher Priorität.
-- Das Konto wird **nicht gelöscht**. Es bleibt deaktiviert in `OU=Deaktiviert`, wegen der Aufbewahrungsfrist und der Nachvollziehbarkeit.
+- With `immediate: true` (dismissal, security incident) or a `lastDay` of today or earlier, the lock runs **immediately** and the ticket gets priority *high*.
+- Otherwise the workflow waits until `lastDay` at 18:00 and **re-reads** the user afterwards, because groups may have changed in the meantime.
+- **Order:** The password is reset *before* the account is disabled, because `samba-tool setpassword` re-enables a disabled account (see [Security → Lessons learned](security.md#lessons-learned)).
+- **Verification:** The node *Verify lock* checks at the end that the account is disabled, has no groups and is in the right OU. If anything is off, it fails, and a high-priority error ticket is created.
+- The account is **not deleted**. It stays disabled in `OU=Disabled` for the retention period and for traceability.
 
-**Antwort `202`:** `{status:"processing"|"scheduled", username, effectiveAt, ticket}`
+**Response `202`:** `{status:"processing"|"scheduled", username, effectiveAt, ticket}`
 
 ---
 
-## 0. Fehlerbehandlung
+## 0. Error handler
 
-Der Error Trigger erzeugt ein Zammad-Ticket mit Priorität *3 high* und dem Tag `fehler`. Es enthält Workflow, Execution-ID, den letzten Node und die Fehlermeldung. Der Hinweis darin: Die Identitätsänderung kann unvollständig sein, also etwa ein Konto ohne Gruppen.
+The Error Trigger creates a Zammad ticket with priority *3 high* and the tag `error`. It contains the workflow, the execution ID, the last node and the error message, with the warning that the identity change may be incomplete (e.g. an account without groups).
 
-> In n8n ab Version 3 muss auch der Error Workflow **veröffentlicht** sein, sonst wird er nicht aufgerufen. Das erledigt `n8n-import`.
+> In n8n 3 and later the error workflow must be **published** as well, otherwise it is not called. `n8n-import` takes care of that.
 
-Test: `docker compose stop samba-dc`, Joiner aufrufen, danach `docker compose start samba-dc`.
+Test: `docker compose stop samba-dc`, call the joiner, then `docker compose start samba-dc`.

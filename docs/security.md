@@ -1,82 +1,82 @@
-# Security: Identity-Lifecycle
+# Security: identity lifecycle
 
-Der Identity-Lifecycle ist ein Sicherheitsthema. Die meisten Probleme mit Identitäten entstehen nicht beim Anlegen, sondern durch das, was danach **nicht** passiert:
+The identity lifecycle is a security topic. Most identity problems do not come from creating accounts, but from what does **not** happen afterwards:
 
-| Risiko | Beispiel | Gegenmaßnahme im Lab |
+| Risk | Example | Control in the lab |
 |---|---|---|
-| **Verwaiste Konten** | Ausgetretene Person kann sich noch per VPN anmelden | Leaver sperrt automatisch, sofort oder zum Stichtag, und verifiziert das Ergebnis |
-| **Privilege Creep** | Nach drei Abteilungswechseln hat jemand Zugriff auf Vertrieb, HR und Finanzen | Mover entzieht alle verwalteten Gruppen, die nicht zur neuen Rolle gehören |
-| **Zu frühe Konten** | Konto ist zwei Wochen vor dem Eintritt aktiv und ungenutzt | Joiner legt das Konto deaktiviert an und aktiviert es am Starttag |
-| **Doppelte Identitäten** | Webhook-Retry legt `max.mustermann2` an | Idempotenz über `employeeID` (`409`) |
-| **Manuelle Fehler** | Falsche Gruppe, Checkliste vergessen | RBAC aus einer Quelle, Ticket mit Checkliste |
-| **Fehlende Nachweise** | Prüfer fragt: „Wann wurde das Konto gesperrt?“ | Audit-Log (AD-API) + n8n-Executions + Ticket-Notiz, verknüpft per Correlation-ID |
-| **Halbe Änderungen** | Konto angelegt, Gruppen fehlen | Error Workflow erzeugt ein Ticket mit hoher Priorität |
+| **Orphaned accounts** | A former employee can still sign in via VPN | The leaver locks automatically, immediately or on the cut-off date, and verifies the result |
+| **Privilege creep** | After three department changes someone has access to Sales, HR and Finance | The mover revokes every managed group that does not belong to the new role |
+| **Accounts too early** | An account is active and unused two weeks before the start date | The joiner creates the account disabled and enables it on the start date |
+| **Duplicate identities** | A webhook retry creates `max.smith2` | Idempotency via `employeeID` (`409`) |
+| **Manual mistakes** | Wrong group, checklist forgotten | RBAC from one source, ticket with checklist |
+| **Missing evidence** | An auditor asks: "When was the account locked?" | Audit log (AD API) + n8n executions + ticket note, linked by correlation ID |
+| **Half-finished changes** | Account created, groups missing | The error workflow creates a high-priority ticket |
 
-## Kontrollen
+## Controls
 
-### Least Privilege der Automation
-- n8n kennt **keine** AD-Zugangsdaten. Es hat nur einen API-Token, der auf wenige Operationen beschränkt ist.
-- Die AD-API verändert nur Konten **unterhalb von `OU=Lab`**. `Administrator`, `krbtgt` und Service-Konten liefern `403`.
-- **Hinzufügen** ist nur für Gruppen aus der Allowlist (`role-mapping.json`) erlaubt. Der Versuch, `Domain Admins` zu vergeben, endet mit `403`. Entfernen ist erlaubt, denn weniger Rechte sind nie ein Risiko.
-- Ziel-OUs kommen ebenfalls nur aus der Allowlist.
-- Zammad: Der Service-Agent `n8n-automation` hat nur die Rolle *Agent* und nur Zugriff auf die Gruppe *IT-Onboarding*. Sein Token ist auf `ticket.agent` beschränkt, Admin-Rechte hat er nicht.
+### Least privilege for the automation
+- n8n knows **no** AD credentials. It only has an API token that is limited to a few operations.
+- The AD API only changes accounts **below `OU=Lab`**. `Administrator`, `krbtgt` and service accounts return `403`.
+- **Adding** a group is only allowed for groups on the allowlist (`role-mapping.json`). Trying to grant `Domain Admins` returns `403`. Removing is allowed, because less access is never a risk.
+- Target OUs also come only from the allowlist.
+- Zammad: the service agent `n8n-automation` only has the *Agent* role and only access to the group *IT-Onboarding*. Its token is limited to `ticket.agent`; it has no admin rights.
 
-### Eingaben
-- Webhooks sind per Header-Token geschützt. Ein falscher Token ergibt `403`, ohne dass der Workflow startet.
-- Validierung in n8n (fachlich) **und** in der AD-API (technisch, Regex pro Feld, Body-Limit 64 KB).
-- `samba-tool` wird mit einer argv-Liste ohne Shell aufgerufen. Damit ist keine Command Injection möglich. LDIF-Werte werden base64-kodiert, damit keine LDIF-Injection über Zeilenumbrüche möglich ist.
-- HTML im Ticket wird escaped, damit keine Stored-XSS-Lücke in Zammad entsteht.
+### Input
+- Webhooks are protected by a header token. A wrong token returns `403` before the workflow starts.
+- Validation in n8n (business rules) **and** in the AD API (technical, a regex per field, 64 KB body limit).
+- `samba-tool` is called with an argv list and no shell, so command injection is not possible. LDIF values are base64-encoded, so LDIF injection via line breaks is not possible either.
+- HTML in tickets is escaped, so no stored XSS ends up in Zammad.
 
 ### Secrets
-- Alle Secrets werden zufällig erzeugt (`scripts/init-env.*`) und liegen nur in `.env`. Die Datei steht in `.gitignore`.
-- n8n speichert Credentials verschlüsselt (`N8N_ENCRYPTION_KEY`). Die Klartext-Datei für den Import existiert nur in einem temporären Verzeichnis.
-- Exportierte Workflows enthalten nur Credential-**Referenzen**, keine Werte. `export-workflows.*` entfernt zusätzlich Owner- und Projektdaten.
-- Das Initialpasswort steht **nie** im Log oder in der Webhook-Antwort. Es steht nur in einer **internen** Ticket-Notiz, die nur Agenten sehen.
+- All secrets are generated randomly (`scripts/init-env.*`) and only live in `.env`, which is in `.gitignore`.
+- n8n stores credentials encrypted (`N8N_ENCRYPTION_KEY`). The plain-text file for the import only exists in a temporary directory.
+- Exported workflows only contain credential **references**, never values. `export-workflows.*` additionally strips owner and project data.
+- The initial password **never** appears in a log or in the webhook response. It is only stored in an **internal** ticket note that only agents can see.
 
-### Nachvollziehbarkeit
-- Audit-Log `/var/log/jml/audit.log` (Volume `jml-audit`) im Format JSON Lines: Zeitpunkt, Aktion, Ziel, Akteur (Correlation-ID), Details. Passwörter werden nie geloggt.
-- Jede Execution ist in n8n gespeichert, dazu kommt ein Ticket pro Vorgang mit Abschlussnotiz.
+### Traceability
+- Audit log `/var/log/jml/audit.log` (volume `jml-audit`) in JSON Lines: timestamp, action, target, actor (correlation ID), details. Passwords are never logged.
+- Every execution is stored in n8n, plus one ticket per event with a closing note.
 
 ```json
-{"ts":"2026-12-19T19:56:18+00:00","action":"user.groups","target":"zoe.weiss","actor":"n8n:JML - Leaver (Austritt):exec-15","result":"ok","added":[],"removed":["GG_Alle_Mitarbeiter","GG_CRM_Benutzer","GG_VPN_Benutzer","GG_Vertrieb"]}
+{"ts":"2026-12-19T19:56:18+00:00","action":"user.groups","target":"zoe.weiss","actor":"n8n:JML - Leaver:exec-15","result":"ok","added":[],"removed":["GG_All_Employees","GG_CRM_Users","GG_Sales","GG_VPN_Users"]}
 ```
 
-### Netzwerk
-- Die AD-API ist nicht auf dem Host veröffentlicht, sondern nur im Docker-Netz `jml`.
-- Datenbanken liegen in getrennten Netzen. Veröffentlichte Ports sind nur an `127.0.0.1` gebunden.
+### Network
+- The AD API is not published on the host, only on the Docker network `jml`.
+- Databases live in separate networks. Published ports are bound to `127.0.0.1` only.
 
-## Lessons Learned
+## Lessons learned
 
-**`samba-tool user setpassword` aktiviert deaktivierte Konten wieder.**
-Beim ersten Testlauf war ein ausgetretenes Konto nach dem Leaver wieder **aktiv** (`userAccountControl: 512`). Der Workflow hatte zuerst deaktiviert und danach das Passwort zurückgesetzt. Behoben auf drei Ebenen:
+**`samba-tool user setpassword` re-enables disabled accounts.**
+In the first test run a departed employee's account was **active** again after the leaver had run (`userAccountControl: 512`). The workflow had disabled the account first and reset the password afterwards. Fixed on three levels:
 
-1. **AD-API:** Ein Passwort-Reset stellt den vorherigen Status (deaktiviert) wieder her.
-2. **Workflow:** Das Passwort wird vor der Deaktivierung zurückgesetzt.
-3. **Verifikation:** Der Leaver prüft am Ende den tatsächlichen Zustand und meldet Abweichungen als Fehler-Ticket.
+1. **AD API:** A password reset restores the previous (disabled) state.
+2. **Workflow:** The password is reset before the account is disabled.
+3. **Verification:** The leaver checks the actual end state and reports deviations as an error ticket.
 
-Die Lehre daraus: Bei Sicherheitsprozessen reicht „API hat 200 geliefert“ nicht. Der Endzustand muss geprüft werden.
+The takeaway: for security processes, "the API returned 200" is not enough. Verify the end state.
 
-## Bekannte Grenzen (bewusst im Lab)
+## Known limitations (deliberate in the lab)
 
-| Punkt | Im Lab | In Produktion |
+| Topic | In the lab | In production |
 |---|---|---|
-| Transport | HTTP zwischen Containern, n8n/Zammad über `http://localhost` | TLS überall, Reverse Proxy, HSTS |
-| Initialpasswort | interne Zammad-Notiz | Temporary Access Pass, Self-Service-Onboarding, kein Passwort in Tickets |
-| Passwort im Prozess | `samba-tool` bekommt das Passwort als argv (im Container per `ps` sichtbar) | LDAPS-`unicodePwd`-Modify oder Kerberos kpasswd |
-| Secrets | `.env` | Vault, Docker Secrets, Key Vault |
-| HR-Quelle | Webhook mit statischem Token | HR-System als *Source of Truth*, mTLS oder HMAC-signierte Requests, Replay-Schutz |
-| Freigaben | keine | Vier-Augen-Prinzip für privilegierte Rollen (n8n *Wait for approval*) |
-| Löschung | Konten bleiben in `OU=Deaktiviert` | geplanter Job: löschen nach Aufbewahrungsfrist (DSGVO) |
-| Rezertifizierung | – | regelmäßiges Access Review pro Vorgesetztem |
-| Systeme | nur AD | Entra ID/M365, SaaS über SCIM, Fachanwendungen |
-| Verfügbarkeit | ein DC, keine Backups | zwei oder mehr DCs, Backups, Monitoring |
-| Leaver-Stichtag | n8n-*Wait* (Execution in der DB) | idempotenter Scheduler und Abgleich gegen die HR-Daten (Reconciliation) |
+| Transport | HTTP between containers, n8n/Zammad via `http://localhost` | TLS everywhere, reverse proxy, HSTS |
+| Initial password | internal Zammad note | Temporary Access Pass, self-service onboarding, no passwords in tickets |
+| Password handling | `samba-tool` receives the password as argv (visible via `ps` inside the container) | LDAPS `unicodePwd` modify or Kerberos kpasswd |
+| Secrets | `.env` | Vault, Docker secrets, Key Vault |
+| HR source | webhook with a static token | HR system as the *source of truth*, mTLS or HMAC-signed requests, replay protection |
+| Approvals | none | Four-eyes principle for privileged roles (n8n *wait for approval*) |
+| Deletion | accounts stay in `OU=Disabled` | scheduled job: delete after the retention period (GDPR) |
+| Recertification | – | regular access reviews per manager |
+| Systems | AD only | Entra ID/M365, SaaS via SCIM, business applications |
+| Availability | one DC, no backups | two or more DCs, backups, monitoring |
+| Leaver cut-off | n8n *Wait* (execution in the DB) | idempotent scheduler plus reconciliation against HR data |
 
-## Vom Lab zur Produktion
+## From lab to production
 
-1. **Reconciliation:** Ein täglicher Workflow vergleicht HR-Daten mit dem AD und meldet Konten ohne aktiven Vertrag. Das ist das wichtigste Sicherheitsnetz, falls ein Webhook verloren geht.
-2. **Signierte Webhooks** (HMAC über den Body plus Zeitstempel) statt statischem Token.
-3. **Freigabe-Workflow** für Rollen mit erhöhten Rechten.
-4. **Löschkonzept:** deaktivieren, nach X Tagen löschen, Postfach archivieren.
-5. **Monitoring:** Alarm bei fehlgeschlagenen Executions und bei Leaver-Verifikationsfehlern.
-6. **Threat Model** der Automation: Wer n8n kontrolliert, kontrolliert Identitäten. Deshalb n8n-Admin-Zugang mit MFA und SSO, Rollen in n8n, getrennte Instanzen.
+1. **Reconciliation:** A daily workflow compares HR data with AD and reports accounts without an active contract. This is the most important safety net in case a webhook gets lost.
+2. **Signed webhooks** (HMAC over the body plus a timestamp) instead of a static token.
+3. **Approval workflow** for roles with elevated privileges.
+4. **Deletion policy:** disable, delete after X days, archive the mailbox.
+5. **Monitoring:** alerts on failed executions and on leaver verification failures.
+6. **Threat model** for the automation: whoever controls n8n controls identities. So: n8n admin access with MFA and SSO, roles in n8n, separate instances.
