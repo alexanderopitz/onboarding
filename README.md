@@ -30,20 +30,21 @@ HR system (curl/script) ──► n8n webhook ──► AD API ──► Samba A
 
 More: [Architecture](docs/architecture.md) · [Workflows](docs/workflows.md) · [Security](docs/security.md) · [AD API](docs/ad-api.md)
 
-<!--
-SCREENSHOTS: remove this comment block once the images exist in docs/images/
-(see docs/images/README.md for what to capture and what to hide).
-
 ## Screenshots
 
-| n8n: joiner workflow | Zammad: onboarding ticket |
-|---|---|
-| ![Joiner workflow in n8n](docs/images/n8n-joiner.png) | ![Onboarding ticket in Zammad](docs/images/zammad-onboarding-ticket.png) |
+**Joiner in n8n:** validation, account creation, birthright groups, Zammad ticket. Unused branches (400, 409, wait for start date) stay grey.
 
-| n8n: leaver workflow | Samba AD: directory tree |
+![Joiner workflow in n8n after a successful run](docs/images/n8n-joiner.webp)
+
+**Leaver in n8n:** random password, disable, remove all groups, move, then *Verify lock* checks the end state.
+
+![Leaver workflow in n8n after a successful run](docs/images/n8n-leaver.webp)
+
+| Zammad: onboarding ticket with checklist | Samba AD: account after the leaver |
 |---|---|
-| ![Leaver workflow in n8n](docs/images/n8n-leaver.png) | ![OU structure in an LDAP browser](docs/images/ad-tree.png) |
--->
+| ![Onboarding ticket in Zammad with the initial password redacted](docs/images/zammad-onboarding-ticket.png) | ![Disabled account in OU=Disabled without group memberships](docs/images/ad-leaver-result.png) |
+
+The initial password sits in an internal note that only agents can see (redacted in the screenshot). After the leaver, the account is disabled (`userAccountControl: 514`), sits in `OU=Disabled`, references the offboarding ticket and has no `memberOf` entries left.
 
 ---
 
