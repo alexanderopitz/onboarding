@@ -31,7 +31,7 @@ The identity lifecycle is a security topic. Most identity problems do not come f
 - All secrets are generated randomly (`scripts/init-env.*`) and only live in `.env`, which is in `.gitignore`.
 - n8n stores credentials encrypted (`N8N_ENCRYPTION_KEY`). The plain-text file for the import only exists in a temporary directory.
 - Exported workflows only contain credential **references**, never values. `export-workflows.*` additionally strips owner and project data.
-- The initial password **never** appears in a log or in the webhook response. It is only stored in an **internal** ticket note that only agents can see.
+- The initial password **never** appears in a log or in the webhook response. It is only stored in an **internal** ticket note that only agents can see. This is a lab shortcut; in production use a password manager or a Temporary Access Pass instead (see below).
 
 ### Traceability
 - Audit log `/var/log/jml/audit.log` (volume `jml-audit`) in JSON Lines: timestamp, action, target, actor (correlation ID), details. Passwords are never logged.
@@ -61,7 +61,7 @@ The takeaway: for security processes, "the API returned 200" is not enough. Veri
 | Topic | In the lab | In production |
 |---|---|---|
 | Transport | HTTP between containers, n8n/Zammad via `http://localhost` | TLS everywhere, reverse proxy, HSTS |
-| Initial password | internal Zammad note | Temporary Access Pass, self-service onboarding, no passwords in tickets |
+| Initial password | internal Zammad note | No passwords in tickets. The automation writes the initial password straight into a **password manager** (e.g. Bitwarden/Vaultwarden, 1Password, Passbolt, Keeper) as a one-time share or a vault entry for the new employee, and the ticket only links to it. Even better: a Temporary Access Pass or self-service onboarding, so nobody ever sees the password |
 | Password handling | `samba-tool` receives the password as argv (visible via `ps` inside the container) | LDAPS `unicodePwd` modify or Kerberos kpasswd |
 | Secrets | `.env` | Vault, Docker secrets, Key Vault |
 | HR source | webhook with a static token | HR system as the *source of truth*, mTLS or HMAC-signed requests, replay protection |
@@ -77,6 +77,7 @@ The takeaway: for security processes, "the API returned 200" is not enough. Veri
 1. **Reconciliation:** A daily workflow compares HR data with AD and reports accounts without an active contract. This is the most important safety net in case a webhook gets lost.
 2. **Signed webhooks** (HMAC over the body plus a timestamp) instead of a static token.
 3. **Approval workflow** for roles with elevated privileges.
-4. **Deletion policy:** disable, delete after X days, archive the mailbox.
-5. **Monitoring:** alerts on failed executions and on leaver verification failures.
-6. **Threat model** for the automation: whoever controls n8n controls identities. So: n8n admin access with MFA and SSO, roles in n8n, separate instances.
+4. **Password handover via a password manager:** replace the internal ticket note with an API call to the password manager (most offer one) that creates a one-time share for the new employee.
+5. **Deletion policy:** disable, delete after X days, archive the mailbox.
+6. **Monitoring:** alerts on failed executions and on leaver verification failures.
+7. **Threat model** for the automation: whoever controls n8n controls identities. So: n8n admin access with MFA and SSO, roles in n8n, separate instances.

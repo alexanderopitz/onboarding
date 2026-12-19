@@ -44,7 +44,9 @@ More: [Architecture](docs/architecture.md) · [Workflows](docs/workflows.md) · 
 |---|---|
 | ![Onboarding ticket in Zammad with the initial password redacted](docs/images/zammad-onboarding-ticket.png) | ![Disabled account in OU=Disabled without group memberships](docs/images/ad-leaver-result.png) |
 
-The initial password sits in an internal note that only agents can see (redacted in the screenshot). After the leaver, the account is disabled (`userAccountControl: 514`), sits in `OU=Disabled`, references the offboarding ticket and has no `memberOf` entries left.
+The initial password sits in an internal note that only agents can see (redacted in the screenshot). That is a lab shortcut: in production, passwords do not belong in tickets. Store the initial password in a **password manager** instead (e.g. a one-time share or a personal vault entry for the new employee) and only reference it in the ticket. See [docs/security.md](docs/security.md#known-limitations-deliberate-in-the-lab).
+
+After the leaver, the account is disabled (`userAccountControl: 514`), sits in `OU=Disabled`, references the offboarding ticket and has no `memberOf` entries left.
 
 ---
 
