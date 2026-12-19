@@ -1,0 +1,220 @@
+# JML-Lab: Onboarding-Automation mit n8n + Samba AD + Zammad
+# Start:  docker compose up -d --build     (vorher .env erzeugen, siehe README)
+name: jml-lab
+
+x-zammad: &zammad
+  image: ${ZAMMAD_IMAGE:-zammad/zammad:7.3}
+  restart: unless-stopped
+  init: true
+  networks: [zammad, jml]
+  environment: &zammad-env
+    POSTGRESQL_HOST: zammad-postgresql
+    POSTGRESQL_PORT: 5432
+    POSTGRESQL_DB: zammad_production
+    POSTGRESQL_USER: zammad
+    POSTGRESQL_PASS: ${ZAMMAD_DB_PASSWORD:?ZAMMAD_DB_PASSWORD fehlt - .env erzeugen}
+    POSTGRESQL_OPTIONS: "?pool=50"
+    POSTGRESQL_DB_CREATE: "false"
+    REDIS_URL: redis://zammad-redis:6379
+    MEMCACHE_SERVERS: zammad-memcached:11211
+    ELASTICSEARCH_ENABLED: "false"   # spart ~2 GB RAM; Suche ist im Lab eingeschraenkt
+    TZ: ${TZ:-Europe/Berlin}
+  volumes:
+    - zammad-storage:/opt/zammad/storage
+  depends_on:
+    zammad-postgresql: { condition: service_healthy }
+    zammad-redis: { condition: service_healthy }
+    zammad-memcached: { condition: service_healthy }
+
+x-n8n-env: &n8n-env
+  DB_TYPE: postgresdb
+  DB_POSTGRESDB_HOST: n8n-postgres
+  DB_POSTGRESDB_DATABASE: n8n
+  DB_POSTGRESDB_USER: n8n
+  DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD:?N8N_DB_PASSWORD fehlt - .env erzeugen}
+  N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY fehlt - .env erzeugen}
+  GENERIC_TIMEZONE: ${TZ:-Europe/Berlin}
+  TZ: ${TZ:-Europe/Berlin}
+  N8N_DIAGNOSTICS_ENABLED: "false"
+  N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+  N8N_SECURE_COOKIE: "false"         # Lab laeuft ueber http://localhost
+  N8N_HOST: localhost
+  N8N_PORT: 5678
+  WEBHOOK_URL: http://localhost:${N8N_HOST_PORT:-5678}/
+  # Zammad-Basis-URL fuer Links in Antworten (nur Anzeige)
+  JML_ZAMMAD_PUBLIC_URL: http://localhost:${ZAMMAD_HOST_PORT:-8080}
+
+services:
+  # ------------------------------------------------------------------ Identity
+  samba-dc:
+    build: ./samba
+    image: jml-lab/samba-dc:local
+    hostname: dc1
+    restart: unless-stopped
+    cap_add: [SYS_ADMIN]   # Samba speichert NT-ACLs in security.*-xattrs
+    environment:
+      SAMBA_REALM: ${SAMBA_REALM:-LAB.INTERNAL}
+      SAMBA_DOMAIN: ${SAMBA_DOMAIN:-LAB}
+      SAMBA_ADMIN_PASSWORD: ${SAMBA_ADMIN_PASSWORD:?SAMBA_ADMIN_PASSWORD fehlt - .env erzeugen}
+      SAMBA_DNS_FORWARDER: ${SAMBA_DNS_FORWARDER:-1.1.1.1}
+      AD_API_TOKEN: ${AD_API_TOKEN:?AD_API_TOKEN fehlt - .env erzeugen}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - samba-data:/var/lib/samba          # Named Volume! (Bind-Mount auf NTFS kann keine xattrs)
+      - jml-audit:/var/log/jml
+      - ./config/role-mapping.json:/config/role-mapping.json:ro
+    ports:
+      # Nur fuer Tests mit LDAP-Tools (z. B. Apache Directory Studio) - nur localhost
+      - "127.0.0.1:636:636"
+    networks: [jml]
+
+  # ---------------------------------------------------------------- Automation
+  n8n-postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: n8n
+      POSTGRES_PASSWORD: ${N8N_DB_PASSWORD}
+      POSTGRES_DB: n8n
+    volumes:
+      - n8n-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U n8n -d n8n -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [n8n]
+
+  n8n-import:
+    image: ${N8N_IMAGE:-n8nio/n8n:3.7.4}
+    entrypoint: ["/bin/sh", "/bootstrap/n8n-import.sh"]
+    restart: "no"
+    environment:
+      <<: *n8n-env
+      AD_API_TOKEN: ${AD_API_TOKEN}
+      ZAMMAD_API_TOKEN: ${ZAMMAD_API_TOKEN:?ZAMMAD_API_TOKEN fehlt - .env erzeugen}
+      JML_WEBHOOK_TOKEN: ${JML_WEBHOOK_TOKEN:?JML_WEBHOOK_TOKEN fehlt - .env erzeugen}
+      N8N_FORCE_REIMPORT: ${N8N_FORCE_REIMPORT:-false}
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./bootstrap:/bootstrap:ro
+      - ./workflows:/workflows:ro
+    depends_on:
+      n8n-postgres: { condition: service_healthy }
+    networks: [n8n]
+
+  n8n:
+    image: ${N8N_IMAGE:-n8nio/n8n:3.7.4}
+    restart: unless-stopped
+    environment: *n8n-env
+    ports:
+      - "127.0.0.1:${N8N_HOST_PORT:-5678}:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+    depends_on:
+      n8n-postgres: { condition: service_healthy }
+      n8n-import: { condition: service_completed_successfully }
+      samba-dc: { condition: service_healthy }
+    networks: [n8n, jml]
+
+  # --------------------------------------------------------------- Ticketing
+  zammad-postgresql:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zammad
+      POSTGRES_PASSWORD: ${ZAMMAD_DB_PASSWORD}
+      POSTGRES_DB: zammad_production
+    volumes:
+      - zammad-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zammad -d zammad_production -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [zammad]
+
+  zammad-redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    volumes:
+      - zammad-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [zammad]
+
+  zammad-memcached:
+    image: memcached:1.6-alpine
+    command: memcached -m 256M
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "11211"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [zammad]
+
+  zammad-init:
+    <<: *zammad
+    command: ["zammad-init"]
+    restart: on-failure
+    user: "0:0"
+
+  zammad-bootstrap:
+    <<: *zammad
+    command: ["bundle", "exec", "rails", "r", "/bootstrap/zammad-bootstrap.rb"]
+    restart: on-failure
+    environment:
+      <<: *zammad-env
+      ZAMMAD_ADMIN_EMAIL: ${ZAMMAD_ADMIN_EMAIL:-admin@lab.internal}
+      ZAMMAD_ADMIN_PASSWORD: ${ZAMMAD_ADMIN_PASSWORD:?ZAMMAD_ADMIN_PASSWORD fehlt - .env erzeugen}
+      ZAMMAD_API_TOKEN: ${ZAMMAD_API_TOKEN}
+      ZAMMAD_PUBLIC_HOST: localhost:${ZAMMAD_HOST_PORT:-8080}
+    volumes:
+      - ./bootstrap/zammad-bootstrap.rb:/bootstrap/zammad-bootstrap.rb:ro
+    depends_on:
+      zammad-init: { condition: service_completed_successfully }
+
+  zammad-railsserver:
+    <<: *zammad
+    command: ["zammad-railsserver"]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:3000"]
+      interval: 15s
+      timeout: 5s
+      start_period: 120s
+      retries: 10
+
+  zammad-scheduler:
+    <<: *zammad
+    command: ["zammad-scheduler"]
+
+  zammad-websocket:
+    <<: *zammad
+    command: ["zammad-websocket"]
+
+  zammad-nginx:
+    <<: *zammad
+    command: ["zammad-nginx"]
+    init: false
+    ports:
+      - "127.0.0.1:${ZAMMAD_HOST_PORT:-8080}:8080"
+    depends_on:
+      zammad-railsserver: { condition: service_healthy }
+
+networks:
+  jml:      # n8n <-> AD-API <-> Zammad
+  n8n:      # n8n <-> eigene DB
+  zammad:   # Zammad intern
+
+volumes:
+  samba-data:
+  jml-audit:
+  n8n-db:
+  n8n-data:
+  zammad-db:
+  zammad-redis:
+  zammad-storage:

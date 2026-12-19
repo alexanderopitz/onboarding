@@ -1,0 +1,764 @@
+{
+  "id": "jmlLeaverFlow001",
+  "name": "JML - Leaver (Austritt)",
+  "active": true,
+  "nodes": [
+    {
+      "name": "Webhook Leaver",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "561909ce-b70b-4567-a9b5-b51978f818ee",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jml/leaver",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlWebhookCred01",
+          "name": "JML Webhook (HR-System)"
+        }
+      },
+      "id": "f423c41b-e4b1-4f69-aa24-ed7173602712",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "AD: Rollenmodell laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "http://samba-dc:8000/roles",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "8bcec8a1-f4fc-4a9f-af09-da8ef591a385",
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "name": "AD: Benutzer lesen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://samba-dc:8000/users/' + encodeURIComponent(String($('Webhook Leaver').first().json.body.username || '-').toLowerCase()) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "23645eb0-b9af-45cd-a7e0-fe5863f11a3a",
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "name": "Validieren & Zeitpunkt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst deDate = (d) => d ? d.split('-').reverse().join('.') : '';\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst body = $('Webhook Leaver').first().json.body || {};\nconst res = $('AD: Benutzer lesen').first().json;\nconst errors = [];\nlet httpStatus = 400;\nconst p = {\n  username: s(body.username).toLowerCase(),\n  lastDay: s(body.lastDay),\n  reason: s(body.reason).slice(0, 200),\n  managerEmail: s(body.managerEmail).toLowerCase(),\n  immediate: body.immediate === true,\n};\nconst user = res.statusCode === 200 ? res.body : null;\nif (!user) { errors.push('Benutzer ' + p.username + ' nicht gefunden'); httpStatus = 404; }\nelse if (!user.managed) { errors.push('Konto liegt ausserhalb der verwalteten OU'); httpStatus = 403; }\nif (!isDate(p.lastDay)) errors.push('lastDay muss YYYY-MM-DD sein');\nif (!isMail(p.managerEmail)) errors.push('managerEmail fehlt oder ist ungueltig');\nif (errors.length) return [{ json: { valid: false, errors, httpStatus } }];\n// Fristlos (immediate) oder letzter Tag erreicht -> sofort sperren, sonst am letzten Tag 18:00\nconst runNow = p.immediate || p.lastDay <= today;\nreturn [{ json: { valid: true, person: p, user, runNow, effectiveAt: runNow ? null : p.lastDay + 'T18:00:00' } }];\n"
+      },
+      "id": "3adf2b3a-0e75-468a-aac9-df1a75a8c8d9",
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "name": "Eingabe gueltig?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "4be43956-7875-4c60-a8b8-d6f9a0220deb",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "af888080-ed18-4c20-a349-bdbf0b1fb5ce",
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "name": "Antwort Fehler",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'rejected', errors: $json.errors }) }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus }}"
+        }
+      },
+      "id": "344b6677-6eac-4e52-ad78-31f4e63db2f4",
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "name": "Ticket-Inhalt erstellen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst deDate = (d) => d ? d.split('-').reverse().join('.') : '';\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst v = $input.first().json;\nconst u = v.user;\nconst body = [\n  '<p>Austritt von <b>' + esc(u.displayName) + '</b> (<code>' + esc(u.username) + '</code>, ' + esc(u.department) + ')</p>',\n  '<ul>',\n  '<li>Letzter Arbeitstag: ' + esc(deDate(v.person.lastDay)) + (v.person.immediate ? ' - <b>FRISTLOS / sofortige Sperre</b>' : '') + '</li>',\n  '<li>Kontosperre: ' + (v.runNow ? 'sofort (automatisch)' : 'automatisch am ' + esc(deDate(v.person.lastDay)) + ' um 18:00') + '</li>',\n  (v.person.reason ? '<li>Hinweis: ' + esc(v.person.reason) + '</li>' : ''),\n  '</ul>',\n  '<p><b>Aktuelle Gruppen (werden entzogen):</b></p>' + '<ul>' + u.groups.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>',\n  '<p><b>Automatisch durch n8n:</b> Konto deaktivieren, Passwort auf Zufallswert setzen, alle Gruppen entfernen, ',\n  'nach <code>OU=Deaktiviert</code> verschieben.</p>',\n  '<p><b>Checkliste IT:</b></p><ul>',\n  '<li>[ ] Hardware, Badge, Token zurueck</li>',\n  '<li>[ ] Aktive Sitzungen / VPN / MFA-Geraete widerrufen</li>',\n  '<li>[ ] Postfach &amp; Daten an Vorgesetzte uebergeben (Abwesenheitsnotiz)</li>',\n  '<li>[ ] Konten in Fachanwendungen und SaaS sperren, Lizenzen freigeben</li>',\n  '<li>[ ] Geteilte Passwoerter/Service-Accounts rotieren, die die Person kannte</li>',\n  '<li>[ ] Konto nach Aufbewahrungsfrist (z. B. 90 Tage) loeschen</li>',\n  '</ul><p><i>Automatisch erstellt durch n8n (JML-Automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Offboarding: ' + u.displayName + ' (letzter Tag ' + deDate(v.person.lastDay) + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + v.person.managerEmail,\n  priority: v.person.immediate ? '3 high' : '2 normal',\n  state: 'new',\n  tags: 'jml,leaver' + (v.person.immediate ? ',fristlos' : ''),\n  article: { subject: 'Offboarding ' + u.displayName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
+      },
+      "id": "0b2d72a2-7246-42cc-a411-5784f5f167b5",
+      "position": [
+        1100,
+        -100
+      ]
+    },
+    {
+      "name": "Zammad: Offboarding-Ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://zammad-nginx:8080/api/v1/tickets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ticket) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "c714cac1-ff84-4116-a943-18d023b1d71b",
+      "position": [
+        1320,
+        -100
+      ]
+    },
+    {
+      "name": "Antwort 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  status: $('Validieren & Zeitpunkt').first().json.runNow ? 'processing' : 'scheduled',\n  username: $('Validieren & Zeitpunkt').first().json.user.username,\n  effectiveAt: $('Validieren & Zeitpunkt').first().json.effectiveAt,\n  ticket: { id: $json.id, number: $json.number }\n}) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "7ba9554c-70a6-45f3-afa6-862d7cd13fb7",
+      "position": [
+        1540,
+        -100
+      ]
+    },
+    {
+      "name": "Sofort sperren?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "0e1e8aae-790d-4b30-ab0a-3f3f0510b841",
+              "leftValue": "={{ $('Validieren & Zeitpunkt').first().json.runNow }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f63c5f9d-c2dd-4772-a787-9b8997db1584",
+      "position": [
+        1760,
+        -100
+      ]
+    },
+    {
+      "name": "Warten bis letzter Tag 18:00",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "webhookId": "f65f36fa-10a6-473a-aaf0-1abd7c76e545",
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $('Validieren & Zeitpunkt').first().json.effectiveAt }}"
+      },
+      "id": "1886ba21-0b6b-40f0-adca-1baa10ae4d27",
+      "position": [
+        1980,
+        60
+      ]
+    },
+    {
+      "name": "AD: Benutzer erneut lesen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://samba-dc:8000/users/' + $('Validieren & Zeitpunkt').first().json.user.username }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "notes": "Aktueller Stand (Gruppen koennen sich geaendert haben)",
+      "notesInFlow": true,
+      "id": "ae779d62-21a0-4762-a995-217c9ec9d18e",
+      "position": [
+        2200,
+        -100
+      ]
+    },
+    {
+      "name": "AD: Konto deaktivieren",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://samba-dc:8000/users/' + $json.username + '/disable' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "notes": "Nach dem Passwort-Reset (samba-tool setpassword aktiviert sonst wieder)",
+      "notesInFlow": true,
+      "id": "09940fe2-20ab-4f71-a928-60b14c751b71",
+      "position": [
+        2640,
+        -100
+      ]
+    },
+    {
+      "name": "AD: Passwort zufaellig setzen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://samba-dc:8000/users/' + $json.username + '/reset-password' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ mustChange: false, returnPassword: false }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "notes": "Bekanntes Passwort wird wertlos",
+      "notesInFlow": true,
+      "id": "27ccd675-9ac1-49ae-a8cd-06826da3ab9f",
+      "position": [
+        2420,
+        -100
+      ]
+    },
+    {
+      "name": "AD: Alle Gruppen entfernen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://samba-dc:8000/users/' + $('AD: Benutzer erneut lesen').first().json.username + '/groups' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ remove: $('AD: Benutzer erneut lesen').first().json.groups }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "5cfa0742-1f4a-4e10-a517-91aa2bbbe67d",
+      "position": [
+        2860,
+        -100
+      ]
+    },
+    {
+      "name": "AD: Beschreibung setzen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'http://samba-dc:8000/users/' + $json.username }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ description: 'Ausgetreten ' + $('Validieren & Zeitpunkt').first().json.person.lastDay + ' | Zammad #' + $('Zammad: Offboarding-Ticket').first().json.number + ' | via n8n' }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "d02b335b-a7b8-4d37-ac6c-9f620035c244",
+      "position": [
+        3080,
+        -100
+      ]
+    },
+    {
+      "name": "AD: Nach OU=Deaktiviert verschieben",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://samba-dc:8000/users/' + $json.username + '/move' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ou: $('AD: Rollenmodell laden').first().json.disabledOu }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "cf110eba-a695-4140-a86b-712ba6822928",
+      "position": [
+        3300,
+        -100
+      ]
+    },
+    {
+      "name": "Zammad: Notiz Sperre erledigt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://zammad-nginx:8080/api/v1/ticket_articles",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  ticket_id: $('Zammad: Offboarding-Ticket').first().json.id,\n  type: 'note',\n  internal: true,\n  content_type: 'text/html',\n  body: '<p>Automatische Sperre abgeschlossen (' + new Date().toISOString() + '):</p><ul><li>Konto deaktiviert: ' + (!$json.enabled) + '</li><li>Passwort auf Zufallswert gesetzt</li><li>Entfernte Gruppen: ' + ($('AD: Alle Gruppen entfernen').first().json.removed.join(', ') || '-') + '</li><li>Neue OU: ' + $json.ou + '</li></ul>'\n}) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "ba7287a8-9f35-4ac1-af89-bb607a8e257d",
+      "position": [
+        3740,
+        -100
+      ]
+    },
+    {
+      "name": "Sperre verifizieren",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const u = $input.first().json;\nconst problems = [];\nif (u.enabled) problems.push('Konto ist noch AKTIV');\nif ((u.groups || []).length) problems.push('Noch Gruppen: ' + u.groups.join(', '));\nif (!/^OU=Deaktiviert/i.test(u.ou || '')) problems.push('Falsche OU: ' + u.ou);\n// Fehler -> Error Workflow -> Ticket mit hoher Prioritaet\nif (problems.length) throw new Error('Leaver-Verifikation fehlgeschlagen fuer ' + u.username + ': ' + problems.join('; '));\nreturn [{ json: u }];\n"
+      },
+      "notes": "Defense in Depth: Endzustand pruefen",
+      "notesInFlow": true,
+      "id": "6de32c04-9dbe-4525-a5a9-1f8f094cc6ca",
+      "position": [
+        3520,
+        -100
+      ]
+    },
+    {
+      "name": "Beschreibung",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Leaver (Austritt)\n`POST /webhook/jml/leaver`\n\n1. Benutzer pruefen, Offboarding-Ticket anlegen\n2. Sofort (`immediate: true` oder letzter Tag erreicht) **oder** Wait bis letzter Tag 18:00\n3. Passwort auf Zufallswert, Konto deaktivieren, **alle** Gruppen entfernen\n4. Beschreibung mit Ticketnummer, Verschieben nach `OU=Deaktiviert`\n5. Endzustand verifizieren (sonst Fehler-Ticket)\n6. Abschlussnotiz im Ticket (Nachweis fuer Audit)",
+        "width": 520,
+        "height": 300
+      },
+      "id": "6446152d-5074-401f-ace5-52a1932b4b40",
+      "position": [
+        0,
+        -420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Leaver": {
+      "main": [
+        [
+          {
+            "node": "AD: Rollenmodell laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Rollenmodell laden": {
+      "main": [
+        [
+          {
+            "node": "AD: Benutzer lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Benutzer lesen": {
+      "main": [
+        [
+          {
+            "node": "Validieren & Zeitpunkt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validieren & Zeitpunkt": {
+      "main": [
+        [
+          {
+            "node": "Eingabe gueltig?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Eingabe gueltig?": {
+      "main": [
+        [
+          {
+            "node": "Ticket-Inhalt erstellen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Antwort Fehler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket-Inhalt erstellen": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Offboarding-Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zammad: Offboarding-Ticket": {
+      "main": [
+        [
+          {
+            "node": "Antwort 202",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Antwort 202": {
+      "main": [
+        [
+          {
+            "node": "Sofort sperren?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sofort sperren?": {
+      "main": [
+        [
+          {
+            "node": "AD: Benutzer erneut lesen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Warten bis letzter Tag 18:00",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Warten bis letzter Tag 18:00": {
+      "main": [
+        [
+          {
+            "node": "AD: Benutzer erneut lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Benutzer erneut lesen": {
+      "main": [
+        [
+          {
+            "node": "AD: Passwort zufaellig setzen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Passwort zufaellig setzen": {
+      "main": [
+        [
+          {
+            "node": "AD: Konto deaktivieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Konto deaktivieren": {
+      "main": [
+        [
+          {
+            "node": "AD: Alle Gruppen entfernen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Alle Gruppen entfernen": {
+      "main": [
+        [
+          {
+            "node": "AD: Beschreibung setzen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Beschreibung setzen": {
+      "main": [
+        [
+          {
+            "node": "AD: Nach OU=Deaktiviert verschieben",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Nach OU=Deaktiviert verschieben": {
+      "main": [
+        [
+          {
+            "node": "Sperre verifizieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sperre verifizieren": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Notiz Sperre erledigt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "jmlErrorHandler1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "versionId": "c95dc373-f341-470c-a4bc-ddfa0d2e6f37",
+  "tags": []
+}

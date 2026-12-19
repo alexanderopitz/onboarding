@@ -1,0 +1,734 @@
+{
+  "id": "jmlJoinerFlow001",
+  "name": "JML - Joiner (Eintritt)",
+  "active": true,
+  "nodes": [
+    {
+      "name": "Webhook Joiner",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "66385c56-0da1-4dc9-a663-093a0289ad6f",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jml/joiner",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlWebhookCred01",
+          "name": "JML Webhook (HR-System)"
+        }
+      },
+      "id": "29e525cb-1917-4453-a4a2-4eac7372751a",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "AD: Rollenmodell laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "http://samba-dc:8000/roles",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "997e264a-f622-48ad-af21-e90877988ea1",
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "name": "Validieren & RBAC",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst deDate = (d) => d ? d.split('-').reverse().join('.') : '';\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst body = $('Webhook Joiner').first().json.body || {};\nconst roles = $('AD: Rollenmodell laden').first().json;\nconst errors = [];\nconst p = {\n  employeeId: s(body.employeeId),\n  firstName: s(body.firstName),\n  lastName: s(body.lastName),\n  department: s(body.department),\n  jobTitle: s(body.jobTitle),\n  startDate: s(body.startDate),\n  managerEmail: s(body.managerEmail).toLowerCase(),\n};\nif (!/^[A-Za-z0-9-]{1,32}$/.test(p.employeeId)) errors.push('employeeId fehlt oder ist ungueltig');\nfor (const k of ['firstName', 'lastName']) {\n  if (!/^[\\p{L}' .-]{1,64}$/u.test(p[k])) errors.push(k + ' fehlt oder ist ungueltig');\n}\nif (!roles.departments[p.department]) {\n  errors.push(\"Unbekannte Abteilung '\" + p.department + \"' (erlaubt: \" + Object.keys(roles.departments).join(', ') + ')');\n}\nif (!isDate(p.startDate)) errors.push('startDate muss im Format YYYY-MM-DD sein');\nif (!isMail(p.managerEmail)) errors.push('managerEmail fehlt oder ist ungueltig');\n\n// Benutzername: vorname.nachname, Umlaute transliteriert, max. 20 Zeichen (sAMAccountName)\nconst translit = (x) => x.toLowerCase()\n  .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')\n  .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/[^a-z0-9-]/g, '');\nconst usernameBase = (translit(p.firstName) + '.' + translit(p.lastName)).slice(0, 20).replace(/[.-]+$/, '');\n\n// Birthright-Berechtigungen aus dem Rollenmodell (RBAC)\nconst dept = roles.departments[p.department] || { ou: roles.usersOu, groups: [] };\nconst groups = birthright(roles, p.department, p.jobTitle);\n\n// Konto erst am Starttag aktivieren (kein aktives Konto ohne Mitarbeiter)\nconst activateLater = p.startDate > today;\nreturn [{ json: {\n  valid: errors.length === 0, errors, person: p, usernameBase,\n  ou: dept.ou, groups, mailDomain: roles.mailDomain,\n  activateLater, activateAt: p.startDate + 'T07:00:00',\n} }];\n"
+      },
+      "notes": "Pflichtfelder, Abteilung, Benutzername, Gruppen",
+      "notesInFlow": true,
+      "id": "78bc0ec8-9886-4d5c-a520-1a7d730559dc",
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "name": "Eingabe gueltig?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "4be43956-7875-4c60-a8b8-d6f9a0220deb",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9d4721a8-1895-4102-a275-5b5cc755c156",
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "name": "Antwort 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'rejected', errors: $json.errors }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "a6098497-3b26-4788-aea5-32ce9c8e34b3",
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "name": "AD: Freien Benutzernamen ermitteln",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://samba-dc:8000/usernames/available?base=' + encodeURIComponent($json.usernameBase) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "b3f5a474-cd52-427a-a433-00a210012fab",
+      "position": [
+        880,
+        -100
+      ]
+    },
+    {
+      "name": "AD: Konto anlegen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://samba-dc:8000/users",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify((() => { const v = $('Validieren & RBAC').first().json; return {\n  username: $json.username,\n  givenName: v.person.firstName,\n  surname: v.person.lastName,\n  mail: $json.username + '@' + v.mailDomain,\n  department: v.person.department,\n  jobTitle: v.person.jobTitle,\n  employeeId: v.person.employeeId,\n  ou: v.ou,\n  disabled: v.activateLater\n}; })()) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "notes": "Initialpasswort + must-change-at-next-login",
+      "notesInFlow": true,
+      "id": "c4a13149-ed08-44a5-ad78-3b413ec05498",
+      "position": [
+        1100,
+        -100
+      ]
+    },
+    {
+      "name": "Ergebnis pruefen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nif (r.statusCode === 201) return [{ json: { created: true, user: r.body } }];\nif (r.statusCode === 409) return [{ json: { created: false, conflict: r.body } }];\nthrow new Error('AD-API Fehler ' + r.statusCode + ': ' + JSON.stringify(r.body));\n"
+      },
+      "id": "4ccf0783-83f2-44c3-aa67-506bd358e855",
+      "position": [
+        1320,
+        -100
+      ]
+    },
+    {
+      "name": "Neu angelegt?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "bf51c918-0547-4e6b-a3f1-818f1108f7ed",
+              "leftValue": "={{ $json.created }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f05dff7a-3a00-4f1a-a560-a8822cac01b6",
+      "position": [
+        1540,
+        -100
+      ]
+    },
+    {
+      "name": "Antwort 409 (existiert)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'exists', message: 'Konto fuer diese Personalnummer existiert bereits (idempotent, nichts geaendert)', username: $json.conflict.username }) }}",
+        "options": {
+          "responseCode": 409
+        }
+      },
+      "id": "a9ed4ea2-679b-4c72-ae87-122afcf3e8fd",
+      "position": [
+        1760,
+        100
+      ]
+    },
+    {
+      "name": "AD: Gruppen zuweisen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://samba-dc:8000/users/' + $json.user.username + '/groups' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ add: $('Validieren & RBAC').first().json.groups }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "39020f24-6544-4029-ab1b-e219406304fb",
+      "position": [
+        1760,
+        -200
+      ]
+    },
+    {
+      "name": "Ticket-Inhalt erstellen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst deDate = (d) => d ? d.split('-').reverse().join('.') : '';\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst v = $('Validieren & RBAC').first().json;\nconst u = $('Ergebnis pruefen').first().json.user;\nconst g = $input.first().json;\nconst p = v.person;\nconst body = [\n  '<p>Neuer Mitarbeiter: <b>' + esc(p.firstName + ' ' + p.lastName) + '</b> (Personalnr. ' + esc(p.employeeId) + ')</p>',\n  '<ul>',\n  '<li>Abteilung: ' + esc(p.department) + (p.jobTitle ? ' - ' + esc(p.jobTitle) : '') + '</li>',\n  '<li>Starttermin: ' + esc(deDate(p.startDate)) + '</li>',\n  '<li>Benutzername: <code>' + esc(u.username) + '</code> / ' + esc(u.mail) + '</li>',\n  '<li>OU: <code>' + esc(u.ou) + '</code></li>',\n  '<li>Konto: ' + (v.activateLater ? 'angelegt, <b>deaktiviert bis Starttag</b> (wird automatisch aktiviert)' : 'aktiv') + '</li>',\n  '</ul>',\n  '<p><b>AD-Gruppen (Birthright):</b></p>' + '<ul>' + g.groups.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>',\n  '<p><b>Checkliste IT:</b></p>',\n  '<ul>',\n  '<li>[ ] Hardware (Notebook, Monitor, Headset) bereitstellen</li>',\n  '<li>[ ] Initialpasswort persoenlich und nach Identitaetspruefung uebergeben (siehe interne Notiz)</li>',\n  '<li>[ ] MFA-Registrierung am ersten Tag begleiten</li>',\n  '<li>[ ] Fachanwendungen ausserhalb AD freischalten (nur gemaess Rolle)</li>',\n  '<li>[ ] Security-Awareness-Schulung einplanen</li>',\n  '</ul>',\n  '<p><i>Automatisch erstellt durch n8n (JML-Automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Onboarding: ' + p.firstName + ' ' + p.lastName + ' (' + p.department + ', Start ' + deDate(p.startDate) + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + p.managerEmail,\n  priority: '2 normal',\n  state: 'new',\n  tags: 'jml,joiner,' + p.department.toLowerCase(),\n  article: { subject: 'Onboarding ' + p.firstName + ' ' + p.lastName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
+      },
+      "id": "b15ea30d-2b57-43b3-abe8-0bdd9be320bf",
+      "position": [
+        1980,
+        -200
+      ]
+    },
+    {
+      "name": "Zammad: Onboarding-Ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://zammad-nginx:8080/api/v1/tickets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ticket) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "6ee6d748-30c4-4d8b-ae9a-38c70496fa7f",
+      "position": [
+        2200,
+        -200
+      ]
+    },
+    {
+      "name": "Zammad: Interne Notiz (Initialpasswort)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://zammad-nginx:8080/api/v1/ticket_articles",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  ticket_id: $json.id,\n  type: 'note',\n  internal: true,\n  content_type: 'text/html',\n  subject: 'Initialpasswort (intern)',\n  body: '<p>Initialpasswort fuer <code>' + $('Ergebnis pruefen').first().json.user.username + '</code>: <code>' + $('Ergebnis pruefen').first().json.user.initialPassword + '</code></p><p>Muss bei der ersten Anmeldung geaendert werden. Nur persoenlich nach Ausweispruefung uebergeben. Nicht per E-Mail versenden.</p>'\n}) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "notes": "Nur fuer Agenten sichtbar (internal)",
+      "notesInFlow": true,
+      "id": "508078f7-576e-403f-a26a-37afd92d2095",
+      "position": [
+        2420,
+        -200
+      ]
+    },
+    {
+      "name": "Antwort 201",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  status: 'created',\n  username: $('Ergebnis pruefen').first().json.user.username,\n  mail: $('Ergebnis pruefen').first().json.user.mail,\n  enabled: !$('Validieren & RBAC').first().json.activateLater,\n  activateAt: $('Validieren & RBAC').first().json.activateLater ? $('Validieren & RBAC').first().json.activateAt : null,\n  groups: $('AD: Gruppen zuweisen').first().json.groups,\n  ticket: { id: $('Zammad: Onboarding-Ticket').first().json.id, number: $('Zammad: Onboarding-Ticket').first().json.number }\n}) }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "id": "74071061-134d-42f3-afda-2f96d4d3e1d2",
+      "position": [
+        2640,
+        -200
+      ]
+    },
+    {
+      "name": "Start in der Zukunft?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "4e46c0ba-cbbf-4882-af75-f91f686fb0f2",
+              "leftValue": "={{ $('Validieren & RBAC').first().json.activateLater }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b09cd552-438d-4d44-ac2d-f687e6412d72",
+      "position": [
+        2860,
+        -200
+      ]
+    },
+    {
+      "name": "Warten bis Starttag 07:00",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "webhookId": "582783c4-0804-4321-a72a-5569db04130c",
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $('Validieren & RBAC').first().json.activateAt }}"
+      },
+      "id": "2266006d-6936-44ac-a25e-20460fab0bea",
+      "position": [
+        3080,
+        -300
+      ]
+    },
+    {
+      "name": "AD: Konto aktivieren",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://samba-dc:8000/users/' + $('Ergebnis pruefen').first().json.user.username + '/enable' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "da24ad06-21e3-4fc1-a60c-22fd1f9a295b",
+      "position": [
+        3300,
+        -300
+      ]
+    },
+    {
+      "name": "Zammad: Notiz Konto aktiviert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://zammad-nginx:8080/api/v1/ticket_articles",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ticket_id: $('Zammad: Onboarding-Ticket').first().json.id, type: 'note', internal: true, body: 'Konto ' + $json.username + ' wurde am Starttag automatisch aktiviert.' }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "5b6af2ae-62d1-42f7-aa59-c185bf775b42",
+      "position": [
+        3520,
+        -300
+      ]
+    },
+    {
+      "name": "Beschreibung",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Joiner (Eintritt)\n`POST /webhook/jml/joiner` (Header `X-JML-Token`)\n\n1. Rollenmodell laden, Eingabe validieren\n2. Benutzername ableiten (eindeutig)\n3. Konto in Samba AD anlegen (idempotent ueber Personalnummer)\n4. Birthright-Gruppen zuweisen\n5. Onboarding-Ticket + interne Passwort-Notiz in Zammad\n6. Startdatum in der Zukunft: Konto bleibt deaktiviert und wird am Starttag aktiviert",
+        "width": 520,
+        "height": 300
+      },
+      "id": "1f63ac76-70cc-4420-adfe-0935dbe21d70",
+      "position": [
+        0,
+        -420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Joiner": {
+      "main": [
+        [
+          {
+            "node": "AD: Rollenmodell laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Rollenmodell laden": {
+      "main": [
+        [
+          {
+            "node": "Validieren & RBAC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validieren & RBAC": {
+      "main": [
+        [
+          {
+            "node": "Eingabe gueltig?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Eingabe gueltig?": {
+      "main": [
+        [
+          {
+            "node": "AD: Freien Benutzernamen ermitteln",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Antwort 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Freien Benutzernamen ermitteln": {
+      "main": [
+        [
+          {
+            "node": "AD: Konto anlegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Konto anlegen": {
+      "main": [
+        [
+          {
+            "node": "Ergebnis pruefen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ergebnis pruefen": {
+      "main": [
+        [
+          {
+            "node": "Neu angelegt?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Neu angelegt?": {
+      "main": [
+        [
+          {
+            "node": "AD: Gruppen zuweisen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Antwort 409 (existiert)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Gruppen zuweisen": {
+      "main": [
+        [
+          {
+            "node": "Ticket-Inhalt erstellen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket-Inhalt erstellen": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Onboarding-Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zammad: Onboarding-Ticket": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Interne Notiz (Initialpasswort)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zammad: Interne Notiz (Initialpasswort)": {
+      "main": [
+        [
+          {
+            "node": "Antwort 201",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Antwort 201": {
+      "main": [
+        [
+          {
+            "node": "Start in der Zukunft?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start in der Zukunft?": {
+      "main": [
+        [
+          {
+            "node": "Warten bis Starttag 07:00",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Warten bis Starttag 07:00": {
+      "main": [
+        [
+          {
+            "node": "AD: Konto aktivieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Konto aktivieren": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Notiz Konto aktiviert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "jmlErrorHandler1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "versionId": "18230d1c-7f9e-411c-bef4-0556b1aabb68",
+  "tags": []
+}

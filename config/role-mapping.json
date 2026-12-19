@@ -1,0 +1,32 @@
+{
+  "_comment": "Birthright-Rollenmodell (RBAC): Abteilung -> OU + Gruppen. Single Source of Truth fuer AD-API (Gruppen/OUs anlegen, Allowlist) und n8n (Berechtigungen berechnen). Nach Aenderung: docker compose restart samba-dc",
+  "baseOu": "OU=Lab",
+  "usersOu": "OU=Mitarbeiter,OU=Lab",
+  "groupsOu": "OU=Gruppen,OU=Lab",
+  "disabledOu": "OU=Deaktiviert,OU=Lab",
+  "upnSuffix": "lab.internal",
+  "mailDomain": "lab.internal",
+  "baselineGroups": ["GG_Alle_Mitarbeiter", "GG_VPN_Benutzer"],
+  "departments": {
+    "IT": {
+      "ou": "OU=IT,OU=Mitarbeiter,OU=Lab",
+      "groups": ["GG_IT", "GG_IT_Tools"]
+    },
+    "Vertrieb": {
+      "ou": "OU=Vertrieb,OU=Mitarbeiter,OU=Lab",
+      "groups": ["GG_Vertrieb", "GG_CRM_Benutzer"]
+    },
+    "Finanzen": {
+      "ou": "OU=Finanzen,OU=Mitarbeiter,OU=Lab",
+      "groups": ["GG_Finanzen", "GG_ERP_Buchhaltung"]
+    },
+    "Personal": {
+      "ou": "OU=Personal,OU=Mitarbeiter,OU=Lab",
+      "groups": ["GG_Personal", "GG_HR_Portal"]
+    }
+  },
+  "jobTitleGroups": {
+    "Teamleitung": ["GG_Teamleitung"],
+    "Abteilungsleitung": ["GG_Teamleitung", "GG_Abteilungsleitung"]
+  }
+}

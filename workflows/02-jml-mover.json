@@ -1,0 +1,479 @@
+{
+  "id": "jmlMoverFlow0001",
+  "name": "JML - Mover (Wechsel)",
+  "active": true,
+  "nodes": [
+    {
+      "name": "Webhook Mover",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "21a9b58d-4a31-4581-a0bb-d0fd1d8ae11a",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jml/mover",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlWebhookCred01",
+          "name": "JML Webhook (HR-System)"
+        }
+      },
+      "id": "cf45c7ec-0ffd-4b38-a172-11ddca0c069f",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "AD: Rollenmodell laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "http://samba-dc:8000/roles",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "523f7d1b-9b8b-4824-a311-8997256b93cc",
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "name": "AD: Benutzer lesen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://samba-dc:8000/users/' + encodeURIComponent(String($('Webhook Mover').first().json.body.username || '-').toLowerCase()) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "ac4590e1-b619-42d9-a75f-13d41ecd336f",
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "name": "Validieren & Rechte-Diff",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst deDate = (d) => d ? d.split('-').reverse().join('.') : '';\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst body = $('Webhook Mover').first().json.body || {};\nconst roles = $('AD: Rollenmodell laden').first().json;\nconst res = $('AD: Benutzer lesen').first().json;\nconst errors = [];\nlet httpStatus = 400;\nconst p = {\n  username: s(body.username).toLowerCase(),\n  newDepartment: s(body.newDepartment),\n  newJobTitle: s(body.newJobTitle),\n  effectiveDate: s(body.effectiveDate) || today,\n  managerEmail: s(body.managerEmail).toLowerCase(),\n};\nconst user = res.statusCode === 200 ? res.body : null;\nif (!user) { errors.push('Benutzer ' + p.username + ' nicht gefunden'); httpStatus = 404; }\nelse {\n  if (!user.managed) { errors.push('Konto liegt ausserhalb der verwalteten OU'); httpStatus = 403; }\n  if (!user.enabled) errors.push('Konto ist deaktiviert (Leaver?) - Wechsel nicht moeglich');\n}\nif (!roles.departments[p.newDepartment]) errors.push(\"Unbekannte Abteilung '\" + p.newDepartment + \"'\");\nif (!isDate(p.effectiveDate)) errors.push('effectiveDate muss YYYY-MM-DD sein');\nif (!isMail(p.managerEmail)) errors.push('managerEmail fehlt oder ist ungueltig');\nif (errors.length) return [{ json: { valid: false, errors, httpStatus } }];\n\nconst newTitle = p.newJobTitle || user.jobTitle || '';\nconst target = birthright(roles, p.newDepartment, newTitle);\nconst managed = managedGroups(roles);\nconst current = user.groups || [];\n// Alles Verwaltete, das nicht zur neuen Rolle gehoert, wird entzogen (kein Privilege Creep)\nconst toRemove = current.filter((g) => managed.has(g) && !target.includes(g));\nconst toAdd = target.filter((g) => !current.includes(g));\n// Nicht verwaltete Gruppen werden NICHT automatisch entfernt, aber zur Pruefung gemeldet\nconst unmanaged = current.filter((g) => !managed.has(g) && g !== 'Domain Users');\nreturn [{ json: {\n  valid: true, person: p, user, newTitle,\n  newOu: roles.departments[p.newDepartment].ou,\n  toAdd, toRemove, unmanaged,\n} }];\n"
+      },
+      "notes": "Soll/Ist-Abgleich der Gruppen",
+      "notesInFlow": true,
+      "id": "3a61f9ca-6c9f-4df4-a806-e94a8fbdddd7",
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "name": "Eingabe gueltig?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "4be43956-7875-4c60-a8b8-d6f9a0220deb",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2eaa1eb7-d8d9-41d5-a739-abe9632b6625",
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "name": "Antwort Fehler",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'rejected', errors: $json.errors }) }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus }}"
+        }
+      },
+      "id": "382b10e4-b0ec-4812-a0c2-62ddd16df435",
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "name": "AD: In neue OU verschieben",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://samba-dc:8000/users/' + $json.user.username + '/move' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ou: $json.newOu }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "98b0ab26-2115-44ac-a314-590c7d8a106c",
+      "position": [
+        1100,
+        -100
+      ]
+    },
+    {
+      "name": "AD: Attribute aktualisieren",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'http://samba-dc:8000/users/' + $('Validieren & Rechte-Diff').first().json.user.username }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ department: $('Validieren & Rechte-Diff').first().json.person.newDepartment, jobTitle: $('Validieren & Rechte-Diff').first().json.newTitle }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "6afca23c-9d10-4ace-acfa-cc8544ceeae7",
+      "position": [
+        1320,
+        -100
+      ]
+    },
+    {
+      "name": "AD: Gruppen anpassen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://samba-dc:8000/users/' + $('Validieren & Rechte-Diff').first().json.user.username + '/groups' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ add: $('Validieren & Rechte-Diff').first().json.toAdd, remove: $('Validieren & Rechte-Diff').first().json.toRemove }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD-API"
+        }
+      },
+      "id": "cf97575d-e3d1-4d89-a505-b2c4bce742ce",
+      "position": [
+        1540,
+        -100
+      ]
+    },
+    {
+      "name": "Ticket-Inhalt erstellen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst deDate = (d) => d ? d.split('-').reverse().join('.') : '';\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst v = $('Validieren & Rechte-Diff').first().json;\nconst r = $input.first().json;\nconst u = v.user;\nconst body = [\n  '<p>Abteilungs-/Rollenwechsel fuer <b>' + esc(u.displayName) + '</b> (<code>' + esc(u.username) + '</code>), wirksam ab ' + esc(deDate(v.person.effectiveDate)) + '</p>',\n  '<ul>',\n  '<li>Abteilung: ' + esc(u.department) + ' &rarr; <b>' + esc(v.person.newDepartment) + '</b></li>',\n  '<li>Funktion: ' + esc(u.jobTitle) + ' &rarr; <b>' + esc(v.newTitle) + '</b></li>',\n  '<li>OU: <code>' + esc(u.ou) + '</code> &rarr; <code>' + esc(r.ou) + '</code></li>',\n  '</ul>',\n  '<p><b>Hinzugefuegt:</b></p>' + (r.added.length ? '<ul>' + r.added.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '<p>-</p>'),\n  '<p><b>Entzogen (alte Rolle):</b></p>' + (r.removed.length ? '<ul>' + r.removed.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '<p>-</p>'),\n  (v.unmanaged.length ? '<p><b>&#9888; Nicht verwaltete Gruppen - bitte im Access Review pruefen:</b></p>' + '<ul>' + v.unmanaged.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : ''),\n  '<p><b>Checkliste:</b></p><ul>',\n  '<li>[ ] Berechtigungen in Fachanwendungen der alten Abteilung entziehen</li>',\n  '<li>[ ] Freigaben/Postfaecher der alten Abteilung pruefen</li>',\n  '<li>[ ] Neue Vorgesetzte Person bestaetigt die Zugriffe</li>',\n  '</ul><p><i>Automatisch erstellt durch n8n (JML-Automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Wechsel: ' + u.displayName + ' (' + u.department + ' -> ' + v.person.newDepartment + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + v.person.managerEmail,\n  priority: '2 normal',\n  state: 'new',\n  tags: 'jml,mover,' + v.person.newDepartment.toLowerCase(),\n  article: { subject: 'Wechsel ' + u.displayName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
+      },
+      "id": "49f55980-4fde-4831-ac6d-41adaca3b835",
+      "position": [
+        1760,
+        -100
+      ]
+    },
+    {
+      "name": "Zammad: Wechsel-Ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://zammad-nginx:8080/api/v1/tickets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ticket) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "7c759d56-921f-4a74-a86c-1084c936b086",
+      "position": [
+        1980,
+        -100
+      ]
+    },
+    {
+      "name": "Antwort 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  status: 'moved',\n  username: $('AD: Gruppen anpassen').first().json.username,\n  ou: $('AD: Gruppen anpassen').first().json.ou,\n  added: $('AD: Gruppen anpassen').first().json.added,\n  removed: $('AD: Gruppen anpassen').first().json.removed,\n  unmanagedForReview: $('Validieren & Rechte-Diff').first().json.unmanaged,\n  ticket: { id: $json.id, number: $json.number }\n}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "e1b25302-e496-4e3e-aa67-a7f67c347813",
+      "position": [
+        2200,
+        -100
+      ]
+    },
+    {
+      "name": "Beschreibung",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Mover (Wechsel)\n`POST /webhook/jml/mover`\n\n1. Benutzer + Rollenmodell laden\n2. Soll/Ist-Abgleich: neue Birthright-Gruppen hinzufuegen, **alte verwaltete Gruppen entziehen** (verhindert Privilege Creep)\n3. OU verschieben, Abteilung/Titel aktualisieren\n4. Ticket mit Rechte-Diff + Hinweis auf nicht verwaltete Gruppen (Access Review)",
+        "width": 520,
+        "height": 280
+      },
+      "id": "40396e2d-dc76-48a3-a971-4b2f852a5005",
+      "position": [
+        0,
+        -400
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Mover": {
+      "main": [
+        [
+          {
+            "node": "AD: Rollenmodell laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Rollenmodell laden": {
+      "main": [
+        [
+          {
+            "node": "AD: Benutzer lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Benutzer lesen": {
+      "main": [
+        [
+          {
+            "node": "Validieren & Rechte-Diff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validieren & Rechte-Diff": {
+      "main": [
+        [
+          {
+            "node": "Eingabe gueltig?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Eingabe gueltig?": {
+      "main": [
+        [
+          {
+            "node": "AD: In neue OU verschieben",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Antwort Fehler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: In neue OU verschieben": {
+      "main": [
+        [
+          {
+            "node": "AD: Attribute aktualisieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Attribute aktualisieren": {
+      "main": [
+        [
+          {
+            "node": "AD: Gruppen anpassen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Gruppen anpassen": {
+      "main": [
+        [
+          {
+            "node": "Ticket-Inhalt erstellen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket-Inhalt erstellen": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Wechsel-Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zammad: Wechsel-Ticket": {
+      "main": [
+        [
+          {
+            "node": "Antwort 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "jmlErrorHandler1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "versionId": "e0f9268b-5a79-42a3-989b-265ec64a986f",
+  "tags": []
+}
