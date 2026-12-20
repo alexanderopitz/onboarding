@@ -27,6 +27,12 @@
   },
   "jobTitleGroups": {
     "Team Lead": ["GG_Team_Leads"],
-    "Head of": ["GG_Team_Leads", "GG_Department_Heads"]
-  }
+    "Head of": ["GG_Team_Leads", "GG_Department_Heads"],
+    "System Administrator": ["GG_Server_Admins"]
+  },
+  "_privileged": "Privileged groups are NEVER granted automatically: the mover asks for a four-eyes approval in Zammad (group IT-Approvals) and the AD API refuses them without an approval reference.",
+  "privilegedGroups": {
+    "GG_Server_Admins": { "description": "Local administrator on member servers" }
+  },
+  "approvers": ["admin@lab.internal"]
 }

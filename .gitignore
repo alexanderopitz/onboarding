@@ -1,3 +1,5 @@
 .env
 *.log
 exports/
+certs/
+.e2e.*/

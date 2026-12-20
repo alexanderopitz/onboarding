@@ -39,7 +39,7 @@ n8n import:workflow --separate --input=/workflows
 
 # Publish (= activate) the workflows. n8n >= 3 only calls the error
 # workflow if it is published as well.
-for id in jmlErrorHandler1 jmlJoinerFlow001 jmlMoverFlow0001 jmlLeaverFlow001; do
+for id in jmlErrorHandler1 jmlJoinerFlow001 jmlMoverFlow0001 jmlLeaverFlow001 jmlApprovalFlow01 jmlSecAlertFlow1; do
   n8n publish:workflow --id="$id"
 done
 

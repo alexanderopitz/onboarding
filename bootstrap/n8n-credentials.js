@@ -11,25 +11,19 @@ const need = (k) => {
   return v;
 };
 
+const header = (id, name, headerName, value) => ({
+  id, name, type: 'httpHeaderAuth', data: { name: headerName, value },
+});
+
 const credentials = [
-  {
-    id: 'jmlAdApiCred0001',
-    name: 'JML AD API',
-    type: 'httpHeaderAuth',
-    data: { name: 'Authorization', value: `Bearer ${need('AD_API_TOKEN')}` },
-  },
-  {
-    id: 'jmlZammadCred001',
-    name: 'JML Zammad API',
-    type: 'httpHeaderAuth',
-    data: { name: 'Authorization', value: `Token token=${need('ZAMMAD_API_TOKEN')}` },
-  },
-  {
-    id: 'jmlWebhookCred01',
-    name: 'JML Webhook (HR system)',
-    type: 'httpHeaderAuth',
-    data: { name: 'X-JML-Token', value: need('JML_WEBHOOK_TOKEN') },
-  },
+  header('jmlAdApiCred0001', 'JML AD API', 'Authorization', `Bearer ${need('AD_API_TOKEN')}`),
+  header('jmlZammadCred001', 'JML Zammad API', 'Authorization', `Token token=${need('ZAMMAD_API_TOKEN')}`),
+  // Internal token: only the webhook gateway knows it and adds it after the HMAC check
+  header('jmlWebhookCred01', 'JML Webhook (gateway)', 'X-JML-Token', need('JML_WEBHOOK_TOKEN')),
+  // Zammad trigger -> approval workflow
+  header('jmlZammadHook001', 'JML Zammad webhook (approvals)', 'Authorization', `Bearer ${need('ZAMMAD_WEBHOOK_TOKEN')}`),
+  // Grafana alerting -> security alert workflow
+  header('jmlAlertHook0001', 'JML Grafana alerts', 'Authorization', `Bearer ${need('ALERT_WEBHOOK_TOKEN')}`),
 ];
 
 process.stdout.write(JSON.stringify(credentials, null, 2));

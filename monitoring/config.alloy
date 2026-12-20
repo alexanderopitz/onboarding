@@ -1,0 +1,58 @@
+// Ships the identity audit trail to Loki:
+//   * /var/log/jml/audit.log        AD API (every change made by the JML workflows)
+//   * /var/log/jml/samba-*.json     Samba JSON audit (changes made via LDAP/RPC,
+//                                   i.e. NOT through the AD API)
+// Labels are kept small (job, source, type); everything else stays in the JSON line.
+
+local.file_match "jml" {
+  path_targets = [
+    {"__path__" = "/var/log/jml/audit.log", "job" = "jml-ad-api"},
+    {"__path__" = "/var/log/jml/samba-*.json", "job" = "samba-audit"},
+  ]
+}
+
+loki.source.file "jml" {
+  targets       = local.file_match.jml.targets
+  forward_to    = [loki.process.jml.receiver]
+  tail_from_end = false
+}
+
+loki.process "jml" {
+  // AD API: {"ts": ..., "action": "user.groups", ...}
+  stage.match {
+    selector = "{job=\"jml-ad-api\"}"
+    stage.json {
+      expressions = {ts = "ts", action = "action"}
+    }
+    stage.timestamp {
+      source = "ts"
+      format = "RFC3339Nano"
+    }
+    stage.labels {
+      values = {action = ""}
+    }
+  }
+
+  // Samba: {"timestamp": "2026-...+0100", "type": "groupChange", ...}
+  stage.match {
+    selector = "{job=\"samba-audit\"}"
+    stage.json {
+      expressions = {timestamp = "timestamp", type = "type"}
+    }
+    stage.timestamp {
+      source = "timestamp"
+      format = "2006-01-02T15:04:05.999999-0700"
+    }
+    stage.labels {
+      values = {type = ""}
+    }
+  }
+
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

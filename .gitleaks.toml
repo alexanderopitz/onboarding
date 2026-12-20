@@ -1,0 +1,15 @@
+# gitleaks configuration: default rules plus a few lab-specific allowlists.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Lab placeholders and test fixtures (no real secrets)"
+paths = [
+  '''^\.env\.example$''',
+  '''^tests/''',
+]
+regexes = [
+  '''CHANGE_ME''',
+  '''dummy-value-for-config-check-0000''',
+  '''wrong-secret-0123456789abcdef''',
+]

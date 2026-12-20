@@ -5,6 +5,9 @@ FROM debian:trixie-slim
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1
 
+# Package versions are not pinned on purpose: Debian stable only ships security
+# fixes, and every rebuild picks them up (Trivy checks the result in CI).
+# hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       samba samba-ad-dc samba-ad-provision samba-dsdb-modules samba-vfs-modules \
@@ -20,6 +23,6 @@ RUN chmod 0755 /usr/local/bin/entrypoint.sh
 EXPOSE 53 88 389 636 445 8000
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 \
-  CMD python3 -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4).status==200 else 1)"
+  CMD ["python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4).status==200 else 1)"]
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]

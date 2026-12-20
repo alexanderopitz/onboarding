@@ -1,0 +1,159 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Tool images are pinned by digest: a moved tag cannot swap the scanner
+# (supply-chain hardening for the pipeline itself).
+jobs:
+  # ---------------------------------------------------------------- static checks
+  lint:
+    name: Lint (ruff, hadolint, shellcheck, gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # gitleaks scans the whole history
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: ruff
+        run: |
+          pip install --quiet ruff
+          ruff check samba lite tests
+
+      - name: hadolint (Dockerfiles)
+        run: |
+          for f in samba/Dockerfile proxy/Dockerfile lite/Dockerfile; do
+            echo "== $f"
+            docker run --rm -i hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569 < "$f"
+          done
+
+      - name: shellcheck (scripts)
+        run: |
+          docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d \
+            scripts/*.sh bootstrap/n8n-import.sh samba/entrypoint.sh proxy/10-lab-cert.sh
+
+      - name: gitleaks (secrets in the whole git history)
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --redact --verbose --config /repo/.gitleaks.toml
+
+      - name: Validate JSON, compose file and gateway script
+        run: |
+          for f in workflows/*.json config/*.json monitoring/grafana/dashboards/*.json; do
+            python3 -m json.tool "$f" > /dev/null || { echo "invalid JSON: $f"; exit 1; }
+          done
+          cp .env.example .env
+          sed -i 's/=CHANGE_ME$/=dummy-value-for-config-check-0000/' .env
+          docker compose --profile full --profile lite --profile siem config --quiet
+          cp proxy/webhook.js /tmp/webhook.mjs && node --check /tmp/webhook.mjs
+
+  # ------------------------------------------------------------------ unit tests
+  unit:
+    name: Unit tests (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install --quiet pytest
+      - run: pytest -v
+
+  # ------------------------------------------------------- image vulnerabilities
+  trivy:
+    name: Image scan (Trivy)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # upload results to the Security tab
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build lab images
+        run: |
+          docker build -t jml-lab/samba-dc:ci samba
+          docker build -t jml-lab/webhook-gateway:ci proxy
+          docker build -t jml-lab/zammad-lite:ci lite
+      - name: Scan (SARIF report, all severities)
+        run: |
+          mkdir -p trivy
+          for img in samba-dc webhook-gateway zammad-lite; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/trivy:/out" \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --quiet --ignore-unfixed --format sarif \
+              --output "/out/$img.sarif" "jml-lab/$img:ci"
+          done
+      - name: Upload to GitHub code scanning
+        if: always() && github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy
+          category: trivy
+      - name: Fail on fixable CRITICAL vulnerabilities
+        run: |
+          for img in samba-dc webhook-gateway zammad-lite; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --quiet --ignore-unfixed --severity CRITICAL --exit-code 1 "jml-lab/$img:ci"
+          done
+      - name: Scan configuration (Dockerfiles, compose)
+        run: |
+          docker run --rm -v "$PWD:/src" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 config --quiet \
+            --severity HIGH,CRITICAL --exit-code 0 /src
+
+  # ------------------------------------------------------------ end-to-end test
+  e2e:
+    name: End-to-end (${{ matrix.profiles }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # full: 19 containers incl. Zammad + detection stack; lite: ~1 GB variant
+        profiles: ["full,siem", "lite"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate .env with random secrets
+        run: |
+          ./scripts/init-env.sh
+          sed -i "s/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=${{ matrix.profiles }}/" .env
+
+      - name: Start the lab
+        run: docker compose up -d --build --quiet-pull
+
+      - name: Wait until ready
+        run: ./scripts/wait-ready.sh 1200
+
+      - name: Run end-to-end test
+        run: ./scripts/e2e-test.sh
+
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p logs
+          docker compose ps -a > logs/containers.txt
+          docker compose logs --no-color --timestamps > logs/compose.log 2>&1
+          docker compose exec -T samba-dc sh -c 'cat /var/log/jml/audit.log' > logs/ad-api-audit.log 2>&1 || true
+          docker compose exec -T samba-dc sh -c 'cat /var/log/jml/samba-group.json' > logs/samba-group-audit.json 2>&1 || true
+          # never upload secrets: drop every .env value from the logs
+          grep -E '^[A-Z0-9_]+=.{16,}$' .env | cut -d= -f2- | while read -r v; do
+            sed -i "s|$v|***|g" logs/* ; done
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-logs-${{ strategy.job-index }}
+          path: logs/
+          retention-days: 14

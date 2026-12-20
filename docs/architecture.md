@@ -4,25 +4,39 @@
 
 ```mermaid
 flowchart LR
-    HR["HR system<br/>(curl / script)"] -- "POST + X-JML-Token" --> WH
+    HR["HR system<br/>(curl / script)"] -- "HTTPS + HMAC + timestamp" --> GW["webhook gateway :8443<br/>TLS, HMAC, replay, rate limit"]
+    GW -- "X-JML-Token (internal)" --> WH
 
     subgraph n8n["n8n (automation)"]
         WH[Webhooks<br/>joiner / mover / leaver] --> WF[JML workflows]
         WF -. failure .-> EH[Error handler]
+        AP[Access approval]
+        SA[Security alert]
     end
 
     subgraph dc["samba-dc (identity)"]
-        API["AD API :8000<br/>bearer token, allowlist, audit"] --> ST[samba-tool / ldb]
+        API["AD API :8000<br/>bearer token, allowlist,<br/>four-eyes, audit"] --> ST[samba-tool / ldb]
         ST --> AD[(Samba AD<br/>LAB.INTERNAL)]
     end
+
+    PW["Password Pusher :5100<br/>one-time links"]
 
     subgraph zm["Zammad (ticketing)"]
         ZN[nginx :8080] --> ZR[railsserver] --> ZDB[(PostgreSQL)]
     end
 
+    subgraph siem["siem profile"]
+        AL[Alloy] --> LK[(Loki)] --> GF[Grafana<br/>alert rules]
+    end
+
     WF -- "Bearer AD_API_TOKEN" --> API
+    API -- "password (API token)" --> PW
     WF -- "Token (agent n8n-automation)" --> ZN
     EH --> ZN
+    ZN -- "trigger: approved/rejected" --> AP --> API
+    AD -- "JSON audit (LDAP/RPC changes)" --> AL
+    API -- "audit log" --> AL
+    GF -- "alert webhook" --> SA --> ZN
     CFG[[config/role-mapping.json]] -. read-only .-> API
 ```
 
@@ -31,6 +45,8 @@ flowchart LR
 | Service | Image | Purpose | Networks |
 |---|---|---|---|
 | `samba-dc` | custom build (`samba/`) | Samba AD DC + AD API | `jml` |
+| `webhook-gateway` | custom build (`proxy/`, nginx + njs) | TLS, HMAC check, replay cache, rate limit for the HR webhooks | `jml` |
+| `pwpush`, `pwpush-init` | `pglombardo/pwpush:2.20.0` | One-time links for initial passwords; init creates the API account | `jml` |
 | `n8n` | `n8nio/n8n:3.7.4` | Workflow engine | `n8n`, `jml` |
 | `n8n-postgres` | `postgres:17-alpine` | n8n database | `n8n` |
 | `n8n-import` | `n8nio/n8n` (one-shot) | Import credentials and workflows | `n8n` |
@@ -38,6 +54,10 @@ flowchart LR
 | `zammad-init` | `zammad/zammad` (one-shot) | DB migration | `zammad`, `jml` |
 | `zammad-bootstrap` | `zammad/zammad` (one-shot) | Admin, group, service agent, token | `zammad`, `jml` |
 | `zammad-postgresql`, `-redis`, `-memcached` | official images | Zammad backends | `zammad` |
+| `zammad-lite` | custom build (`lite/`), profile `lite` | Zammad stand-in (network alias `zammad-nginx`) | `jml` |
+| `loki`, `alloy`, `grafana` | Grafana images, profile `siem` | Log storage, log shipping, dashboard + alert rules | `siem` (+ `jml` for Grafana) |
+
+**Profiles:** all Zammad containers belong to `full`, the stand-in to `lite`, the detection stack to `siem`. `COMPOSE_PROFILES` in `.env` selects them.
 
 **Network segmentation:** The databases live in their own networks. The AD API is only reachable on the `jml` network and is not published on the host. All published ports are bound to `127.0.0.1`.
 
@@ -48,7 +68,8 @@ flowchart TD
     zp[zammad-postgresql/redis/memcached healthy] --> zi[zammad-init] --> zb[zammad-bootstrap]
     zp --> zr[zammad-railsserver healthy] --> zn[zammad-nginx]
     np[n8n-postgres healthy] --> ni[n8n-import] --> n8n
-    sd[samba-dc healthy] --> n8n
+    sd[samba-dc healthy] --> n8n --> gw[webhook-gateway]
+    pi[pwpush-init] --> pw[pwpush]
 ```
 
 `n8n-import` is idempotent. A marker in the `n8n-data` volume prevents changes made in the UI from being overwritten on every restart.
@@ -95,5 +116,6 @@ DC=lab,DC=internal
 
 - The group **IT-Onboarding** receives all JML tickets.
 - The ticket **customer** is the manager (`managerEmail`, created automatically via `guess:`), so they can follow the process.
-- The technical user **n8n-automation** only has the *Agent* role and only access to *IT-Onboarding*. Its token only has the `ticket.agent` permission.
-- Internal articles (`internal: true`) are not visible to customers. The initial password is stored there.
+- **IT-Approvals** holds four-eyes requests; the ticket states `approved`/`rejected` and a trigger call the approval workflow ([approval.md](approval.md)). **IT-Security** receives detection alerts.
+- The technical user **n8n-automation** only has the *Agent* role: full access to *IT-Onboarding* and *IT-Security*, only `create` + `read` in *IT-Approvals*. Its token only has the `ticket.agent` permission.
+- Internal articles (`internal: true`) are not visible to customers. The one-time password link is stored there, never the password.

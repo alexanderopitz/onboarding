@@ -9,15 +9,15 @@ Internal REST API in the `samba-dc` container on port `8000`. It is only reachab
 |---|---|---|---|
 | GET | `/health` | – | `200 {status:"ok"}` |
 | GET | `/roles` | – | Contents of `role-mapping.json` |
-| GET | `/usernames/available?base=max.smith` | – | `{username}`: first free name (`base`, `base2` …) |
+| GET | `/usernames/available?givenName=Jürgen&surname=Müller` | – | `{username, base}`: derives `juergen.mueller` (umlauts, accents, double names, 20 chars) and returns the first free name (`base`, `base2` …). `?base=` still works |
 | GET | `/users/{username}` | – | User object (see below) or `404` |
-| POST | `/users` | `{username, givenName, surname, employeeId, ou, mail?, department?, jobTitle?, disabled?}` | `201` user + `initialPassword`. `409` for a duplicate username or employee ID |
+| POST | `/users` | `{username, givenName, surname, employeeId, ou, mail?, department?, jobTitle?, disabled?}` | `201` user + `passwordLink {url, expiresAfterViews, expiresAfterDays}` (Password Pusher). Without `PWPUSH_URL`: `initialPassword`. `409` for a duplicate username or employee ID |
 | PATCH | `/users/{u}` | `{department?, jobTitle?, description?, employeeId?}` | Updated user |
-| POST | `/users/{u}/groups` | `{add?: [], remove?: []}` | User + `added`, `removed`. `403` if a group in `add` is not on the allowlist |
+| POST | `/users/{u}/groups` | `{add?: [], remove?: [], approval?: {ticket, approvedBy, requestedBy}}` | User + `added`, `removed`. `403` if a group in `add` is not on the allowlist, or if it is a **privileged** group without `approval` or with approver = requester |
 | POST | `/users/{u}/move` | `{ou}` | User. `403` if the OU is not allowed |
 | POST | `/users/{u}/disable` | – | User |
 | POST | `/users/{u}/enable` | – | User |
-| POST | `/users/{u}/reset-password` | `{mustChange?: true, returnPassword?: false}` | `{passwordReset:true, initialPassword?}`. A disabled account stays disabled |
+| POST | `/users/{u}/reset-password` | `{mustChange?: true, returnPassword?: false}` | `{passwordReset:true, passwordLink?}`. A disabled account stays disabled |
 | GET | `/audit?limit=50` | – | Latest audit entries |
 
 Every endpoint with `{u}` returns `403` if the account is outside the managed OU.

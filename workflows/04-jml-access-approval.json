@@ -1,0 +1,544 @@
+{
+  "id": "jmlApprovalFlow01",
+  "name": "JML - Access Approval",
+  "active": true,
+  "nodes": [
+    {
+      "name": "Zammad trigger (decision)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "c26625be-1a2a-4952-a4ba-49da802f6d61",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jml/approval",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadHook001",
+          "name": "JML Zammad webhook (approvals)"
+        }
+      },
+      "id": "628a0da4-ac7b-4834-a508-115e4f07dd95",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "AD: Load role model",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "http://samba-dc:8000/roles",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD API"
+        }
+      },
+      "id": "f3f79ef5-8454-48f9-a91d-0eb538b6209b",
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "name": "Zammad: Service account",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "http://zammad-nginx:8080/api/v1/users/me",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "f1523515-550f-441f-a54e-2bdf8e02ecef",
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "name": "Zammad: Approval ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://zammad-nginx:8080/api/v1/tickets/' + Number($('Zammad trigger (decision)').first().json.body.ticket.id) + '?expand=true' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "74565dcd-a4b4-46ee-aa31-d4165ec0ddc7",
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "name": "Zammad: Articles",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://zammad-nginx:8080/api/v1/ticket_articles/by_ticket/' + $json.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "822fa980-9add-451b-a516-91368cbf825e",
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "name": "Zammad: History",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://zammad-nginx:8080/api/v1/ticket_history/' + $('Zammad: Approval ticket').first().json.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "fe81a4be-e893-43b8-a79f-f57d71ad56f7",
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "name": "Parse request & decider",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const t = $('Zammad: Approval ticket').first().json;\nconst svc = $('Zammad: Service account').first().json;\nconst articles = $('Zammad: Articles').all().map((i) => i.json);\nconst history = ($('Zammad: History').first().json.history || []);\nif (t.group !== 'IT-Approvals') throw new Error('Approval webhook for a ticket outside IT-Approvals: #' + t.number);\nif (!['approved', 'rejected'].includes(t.state)) throw new Error('Ticket #' + t.number + ' has no decision state (' + t.state + ')');\n\n// Only trust a request that THIS service account wrote (first article)\nconst first = articles[0] || {};\nif (first.created_by_id !== svc.id) throw new Error('Approval ticket #' + t.number + ': request was not created by the JML service account');\nconst marker = 'JML-ACCESS-REQUEST v1';\nconst raw = String(first.body || '');\nconst idx = raw.indexOf(marker);\nif (idx < 0) throw new Error('Approval ticket #' + t.number + ': no machine-readable request');\nconst request = JSON.parse(raw.slice(idx + marker.length).trim().split('\\n')[0]);\n\n// Who set the decision? The latest state change in the ticket history.\nconst change = history.filter((h) => h.attribute === 'state' && h.value_to === t.state).pop();\nif (!change) throw new Error('Approval ticket #' + t.number + ': decision not found in the history');\nreturn [{ json: { ticket: { id: t.id, number: t.number, state: t.state }, request, deciderId: change.created_by_id, svcId: svc.id } }];\n"
+      },
+      "notes": "Request must come from the service account",
+      "notesInFlow": true,
+      "id": "d9a2d01d-256c-44be-aea0-fc9c03f6cd93",
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "name": "Zammad: Decider",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://zammad-nginx:8080/api/v1/users/' + $json.deciderId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "63c9d44b-a599-49bf-aeb0-8c5f501097e3",
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "name": "Four-eyes check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const p = $('Parse request & decider').first().json;\nconst roles = $('AD: Load role model').first().json;\nconst decider = $input.first().json;\nconst email = String(decider.email || '').toLowerCase();\nconst approvers = (roles.approvers || []).map((a) => a.toLowerCase());\nconst problems = [];\nif (p.deciderId === p.svcId) problems.push('the automation account cannot decide');\nif (!approvers.includes(email)) problems.push(email + ' is not on the approver list');\nif (email === String(p.request.requestedBy).toLowerCase()) problems.push('approver = requester (' + email + ')');\n// Violations go to the error workflow -> high-priority ticket (nothing is granted)\nif (problems.length) throw new Error('Four-eyes violation on approval ticket #' + p.ticket.number + ': ' + problems.join('; '));\nreturn [{ json: { ...p, approvedBy: email, grant: p.ticket.state === 'approved' } }];\n"
+      },
+      "notes": "Approver list, approver != requester",
+      "notesInFlow": true,
+      "id": "2cbb95cc-2683-41bb-a3f8-83d85f70df07",
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "8190bfed-b23f-4ac0-a3fe-55ada8a82b92",
+              "leftValue": "={{ $json.grant }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c430d1d7-e937-404e-a120-2d985859d7b0",
+      "position": [
+        1980,
+        0
+      ]
+    },
+    {
+      "name": "AD: Grant privileged groups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://samba-dc:8000/users/' + $json.request.username + '/groups' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ add: $json.request.groups, approval: { ticket: String($json.ticket.number), approvedBy: $json.approvedBy, requestedBy: $json.request.requestedBy } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlAdApiCred0001",
+          "name": "JML AD API"
+        }
+      },
+      "notes": "AD API refuses privileged groups without this approval",
+      "notesInFlow": true,
+      "id": "2d56fcdf-4207-4679-ac39-3187fa7cce0b",
+      "position": [
+        2200,
+        -100
+      ]
+    },
+    {
+      "name": "Zammad: Note granted",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://zammad-nginx:8080/api/v1/ticket_articles",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  ticket_id: $('Four-eyes check').first().json.request.moveTicket.id,\n  type: 'note', internal: true, content_type: 'text/html',\n  body: '<p>&#9989; Privileged access <b>granted</b> after four-eyes approval:</p><ul><li>Groups: ' + $json.added.join(', ') + '</li><li>Approved by: ' + $('Four-eyes check').first().json.approvedBy + '</li><li>Requested by: ' + $('Four-eyes check').first().json.request.requestedBy + '</li><li>Approval ticket: #' + $('Four-eyes check').first().json.ticket.number + '</li></ul>'\n}) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "6f0fccdb-8736-4301-a064-cda8e6acbed4",
+      "position": [
+        2420,
+        -100
+      ]
+    },
+    {
+      "name": "Zammad: Note rejected",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://zammad-nginx:8080/api/v1/ticket_articles",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  ticket_id: $json.request.moveTicket.id,\n  type: 'note', internal: true, content_type: 'text/html',\n  body: '<p>&#10060; Privileged access <b>rejected</b> by ' + $json.approvedBy + ' (approval ticket #' + $json.ticket.number + '). Nothing was granted: ' + $json.request.groups.join(', ') + '</p>'\n}) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "6d865ecb-34af-46be-a644-128e84f48141",
+      "position": [
+        2200,
+        120
+      ]
+    },
+    {
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Access approval (four-eyes)\nCalled by a **Zammad trigger** when an approver sets an `IT-Approvals` ticket to `approved` or `rejected`.\n\n1. Read ticket, articles and history in Zammad\n2. Only trust requests written by the n8n service account\n3. Decider from the history: must be on `approvers` in role-mapping.json and **not** the requester\n4. Grant the privileged group (the AD API checks the approval again) or note the rejection\n5. Violations -> error workflow -> high-priority ticket",
+        "width": 560,
+        "height": 340
+      },
+      "id": "3035afa6-78f4-43fb-aac6-f840097a43d5",
+      "position": [
+        0,
+        -440
+      ]
+    }
+  ],
+  "connections": {
+    "Zammad trigger (decision)": {
+      "main": [
+        [
+          {
+            "node": "AD: Load role model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Load role model": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Service account",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zammad: Service account": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Approval ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zammad: Approval ticket": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zammad: Articles": {
+      "main": [
+        [
+          {
+            "node": "Zammad: History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zammad: History": {
+      "main": [
+        [
+          {
+            "node": "Parse request & decider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse request & decider": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Decider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zammad: Decider": {
+      "main": [
+        [
+          {
+            "node": "Four-eyes check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Four-eyes check": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "AD: Grant privileged groups",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Zammad: Note rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AD: Grant privileged groups": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Note granted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "jmlErrorHandler1",
+    "saveManualExecutions": true
+  },
+  "pinData": {}
+}

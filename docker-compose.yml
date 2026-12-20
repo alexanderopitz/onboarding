@@ -1,9 +1,16 @@
 # JML lab: onboarding automation with n8n + Samba AD + Zammad
 # Start:  docker compose up -d --build     (generate .env first, see README)
+#
+# Profiles (COMPOSE_PROFILES in .env, comma-separated):
+#   full  Zammad helpdesk (default, ~3 GB RAM)
+#   lite  tiny Zammad stand-in instead of Zammad (~1.2 GB RAM in total)
+#   siem  Loki + Alloy + Grafana: audit logs and detection rules
+# Use either "full" or "lite", plus "siem" if you like.
 name: jml-lab
 
 x-zammad: &zammad
   image: ${ZAMMAD_IMAGE:-zammad/zammad:7.3}
+  profiles: [full]
   restart: unless-stopped
   init: true
   networks: [zammad, jml]
@@ -37,10 +44,11 @@ x-n8n-env: &n8n-env
   TZ: ${TZ:-UTC}
   N8N_DIAGNOSTICS_ENABLED: "false"
   N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
-  N8N_SECURE_COOKIE: "false"         # the lab runs on http://localhost
+  N8N_SECURE_COOKIE: "false"         # the n8n editor runs on http://localhost
   N8N_HOST: localhost
   N8N_PORT: 5678
-  WEBHOOK_URL: http://localhost:${N8N_HOST_PORT:-5678}/
+  N8N_PROXY_HOPS: 1                  # webhooks arrive through the TLS gateway
+  WEBHOOK_URL: https://localhost:${WEBHOOK_HOST_PORT:-8443}/
 
 services:
   # ------------------------------------------------------------------ Identity
@@ -56,6 +64,8 @@ services:
       SAMBA_ADMIN_PASSWORD: ${SAMBA_ADMIN_PASSWORD:?SAMBA_ADMIN_PASSWORD is missing - generate .env}
       SAMBA_DNS_FORWARDER: ${SAMBA_DNS_FORWARDER:-1.1.1.1}
       AD_API_TOKEN: ${AD_API_TOKEN:?AD_API_TOKEN is missing - generate .env}
+      PWPUSH_URL: http://pwpush:5100
+      PWPUSH_API_TOKEN: ${PWPUSH_API_TOKEN:?PWPUSH_API_TOKEN is missing - generate .env}
       TZ: ${TZ:-UTC}
     volumes:
       - samba-data:/var/lib/samba          # named volume! (a bind mount on NTFS cannot store xattrs)
@@ -64,6 +74,47 @@ services:
     ports:
       # only for testing with LDAP tools (e.g. Apache Directory Studio) - localhost only
       - "127.0.0.1:636:636"
+    networks: [jml]
+
+  # One-time links for initial passwords (the password never reaches n8n or Zammad)
+  pwpush-init:
+    image: ${PWPUSH_IMAGE:-pglombardo/pwpush:2.20.0}
+    command: ["/bin/sh", "-c", "bundle exec rake db:migrate && bin/rails runner /bootstrap/pwpush-bootstrap.rb"]
+    restart: "no"
+    environment: &pwpush-env
+      RAILS_ENV: production
+      DATABASE_URL: sqlite3:storage/db/production.sqlite3
+      SECRET_KEY_BASE: ${PWPUSH_SECRET_KEY_BASE:?PWPUSH_SECRET_KEY_BASE is missing - generate .env}
+      PWPUSH_API_TOKEN: ${PWPUSH_API_TOKEN}
+      PWP__ALLOW_ANONYMOUS: "false"        # only the AD API (API token) may create links
+      PWP__DISABLE_SIGNUPS: "true"
+      PWP__DISABLE_LOGINS: "true"          # no UI accounts at all
+      PWP__OVERRIDE_BASE_URL: http://localhost:${PWPUSH_HOST_PORT:-5100}
+      PWP__ALLOWED_HOSTS: "pwpush localhost"
+      PWP__RELEASE_CHANNEL: stable
+      TZ: ${TZ:-UTC}
+    volumes:
+      - pwpush-storage:/opt/PasswordPusher/storage
+      - ./bootstrap/pwpush-bootstrap.rb:/bootstrap/pwpush-bootstrap.rb:ro
+    networks: [jml]
+
+  pwpush:
+    image: ${PWPUSH_IMAGE:-pglombardo/pwpush:2.20.0}
+    restart: unless-stopped
+    environment: *pwpush-env
+    volumes:
+      - pwpush-storage:/opt/PasswordPusher/storage
+    ports:
+      - "127.0.0.1:${PWPUSH_HOST_PORT:-5100}:5100"
+    healthcheck:
+      # Host header: Rails only answers for PWP__ALLOWED_HOSTS
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "-H", "Host: localhost", "http://127.0.0.1:5100/up"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
+    depends_on:
+      pwpush-init: { condition: service_completed_successfully }
     networks: [jml]
 
   # ---------------------------------------------------------------- Automation
@@ -92,6 +143,8 @@ services:
       AD_API_TOKEN: ${AD_API_TOKEN}
       ZAMMAD_API_TOKEN: ${ZAMMAD_API_TOKEN:?ZAMMAD_API_TOKEN is missing - generate .env}
       JML_WEBHOOK_TOKEN: ${JML_WEBHOOK_TOKEN:?JML_WEBHOOK_TOKEN is missing - generate .env}
+      ZAMMAD_WEBHOOK_TOKEN: ${ZAMMAD_WEBHOOK_TOKEN:?ZAMMAD_WEBHOOK_TOKEN is missing - generate .env}
+      ALERT_WEBHOOK_TOKEN: ${ALERT_WEBHOOK_TOKEN:?ALERT_WEBHOOK_TOKEN is missing - generate .env}
       N8N_FORCE_REIMPORT: ${N8N_FORCE_REIMPORT:-false}
     volumes:
       - n8n-data:/home/node/.n8n
@@ -106,18 +159,43 @@ services:
     restart: unless-stopped
     environment: *n8n-env
     ports:
+      # editor for admins; the HR system talks to the gateway (8443), not to n8n
       - "127.0.0.1:${N8N_HOST_PORT:-5678}:5678"
     volumes:
       - n8n-data:/home/node/.n8n
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5678/healthz/readiness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
     depends_on:
       n8n-postgres: { condition: service_healthy }
       n8n-import: { condition: service_completed_successfully }
       samba-dc: { condition: service_healthy }
     networks: [n8n, jml]
 
+  # TLS + HMAC signature + replay protection + rate limiting for the HR webhooks
+  webhook-gateway:
+    build: ./proxy
+    image: jml-lab/webhook-gateway:local
+    restart: unless-stopped
+    environment:
+      JML_HMAC_SECRET: ${JML_HMAC_SECRET:?JML_HMAC_SECRET is missing - generate .env}
+      JML_WEBHOOK_TOKEN: ${JML_WEBHOOK_TOKEN}
+      JML_MAX_SKEW_SECONDS: ${JML_MAX_SKEW_SECONDS:-300}
+    volumes:
+      - gateway-certs:/etc/nginx/certs
+    ports:
+      - "127.0.0.1:${WEBHOOK_HOST_PORT:-8443}:8443"
+    depends_on:
+      n8n: { condition: service_started }
+    networks: [jml]
+
   # --------------------------------------------------------------- Ticketing
   zammad-postgresql:
     image: postgres:17-alpine
+    profiles: [full]
     restart: unless-stopped
     environment:
       POSTGRES_USER: zammad
@@ -134,6 +212,7 @@ services:
 
   zammad-redis:
     image: redis:8-alpine
+    profiles: [full]
     restart: unless-stopped
     volumes:
       - zammad-redis:/data
@@ -146,6 +225,7 @@ services:
 
   zammad-memcached:
     image: memcached:1.6-alpine
+    profiles: [full]
     command: memcached -m 256M
     restart: unless-stopped
     healthcheck:
@@ -170,6 +250,7 @@ services:
       ZAMMAD_ADMIN_EMAIL: ${ZAMMAD_ADMIN_EMAIL:-admin@lab.internal}
       ZAMMAD_ADMIN_PASSWORD: ${ZAMMAD_ADMIN_PASSWORD:?ZAMMAD_ADMIN_PASSWORD is missing - generate .env}
       ZAMMAD_API_TOKEN: ${ZAMMAD_API_TOKEN}
+      ZAMMAD_WEBHOOK_TOKEN: ${ZAMMAD_WEBHOOK_TOKEN}
       ZAMMAD_PUBLIC_HOST: localhost:${ZAMMAD_HOST_PORT:-8080}
     volumes:
       - ./bootstrap/zammad-bootstrap.rb:/bootstrap/zammad-bootstrap.rb:ro
@@ -203,16 +284,85 @@ services:
     depends_on:
       zammad-railsserver: { condition: service_healthy }
 
+  # Profile "lite": tiny stand-in that speaks the few Zammad API calls n8n uses
+  zammad-lite:
+    build: ./lite
+    image: jml-lab/zammad-lite:local
+    profiles: [lite]
+    restart: unless-stopped
+    environment:
+      ZAMMAD_API_TOKEN: ${ZAMMAD_API_TOKEN}
+    volumes:
+      - zammad-lite:/data
+    ports:
+      - "127.0.0.1:${ZAMMAD_HOST_PORT:-8080}:8080"
+    networks:
+      jml:
+        aliases: [zammad-nginx]   # n8n keeps using http://zammad-nginx:8080
+
+  # ------------------------------------------------------- Detection (siem)
+  loki:
+    image: ${LOKI_IMAGE:-grafana/loki:3.5.0}
+    profiles: [siem]
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./monitoring/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    networks: [siem]
+
+  alloy:
+    image: ${ALLOY_IMAGE:-grafana/alloy:v1.9.0}
+    profiles: [siem]
+    restart: unless-stopped
+    command: ["run", "--storage.path=/var/lib/alloy", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./monitoring/config.alloy:/etc/alloy/config.alloy:ro
+      - jml-audit:/var/log/jml:ro
+      - alloy-data:/var/lib/alloy
+    depends_on:
+      loki: { condition: service_started }
+    networks: [siem]
+
+  grafana:
+    image: ${GRAFANA_IMAGE:-grafana/grafana:12.0.0}
+    profiles: [siem]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is missing - generate .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      ALERT_WEBHOOK_TOKEN: ${ALERT_WEBHOOK_TOKEN}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./monitoring/grafana:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
+    depends_on:
+      loki: { condition: service_started }
+    networks: [siem, jml]   # jml: alerts go to the n8n webhook
+
 networks:
-  jml:      # n8n <-> AD API <-> Zammad
+  jml:      # n8n <-> AD API <-> Zammad <-> Password Pusher <-> gateway
   n8n:      # n8n <-> its own DB
   zammad:   # Zammad internal
+  siem:     # Loki <-> Alloy <-> Grafana
 
 volumes:
   samba-data:
   jml-audit:
+  pwpush-storage:
   n8n-db:
   n8n-data:
+  gateway-certs:
   zammad-db:
   zammad-redis:
   zammad-storage:
+  zammad-lite:
+  loki-data:
+  alloy-data:
+  grafana-data:

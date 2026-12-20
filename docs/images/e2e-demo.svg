@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="470" viewBox="0 0 860 470" role="img" aria-label="Terminal recording of the end-to-end test">
+<style>
+text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace;font-size:13.5px;white-space:pre}
+.cmd{fill:#e6edf3}.head{fill:#e6edf3;font-weight:bold}.ok{fill:#3fb950;font-weight:bold}.no{fill:#f85149;font-weight:bold}.t{fill:#c9d1d9}.sum{fill:#3fb950;font-weight:bold}
+.l{opacity:0}
+@keyframes s0{0%,0.000%{opacity:0}0.010%,100%{opacity:1}}
+.l0{animation:s0 20.84s linear infinite}
+@keyframes s1{0%,1.344%{opacity:0}1.354%,100%{opacity:1}}
+.l1{animation:s1 20.84s linear infinite}
+@keyframes s2{0%,2.687%{opacity:0}2.697%,100%{opacity:1}}
+.l2{animation:s2 20.84s linear infinite}
+@keyframes s3{0%,4.031%{opacity:0}4.041%,100%{opacity:1}}
+.l3{animation:s3 20.84s linear infinite}
+@keyframes s4{0%,5.374%{opacity:0}5.384%,100%{opacity:1}}
+.l4{animation:s4 20.84s linear infinite}
+@keyframes s5{0%,6.718%{opacity:0}6.728%,100%{opacity:1}}
+.l5{animation:s5 20.84s linear infinite}
+@keyframes s6{0%,8.061%{opacity:0}8.071%,100%{opacity:1}}
+.l6{animation:s6 20.84s linear infinite}
+@keyframes s7{0%,9.405%{opacity:0}9.415%,100%{opacity:1}}
+.l7{animation:s7 20.84s linear infinite}
+@keyframes s8{0%,10.749%{opacity:0}10.759%,100%{opacity:1}}
+.l8{animation:s8 20.84s linear infinite}
+@keyframes s9{0%,12.092%{opacity:0}12.102%,100%{opacity:1}}
+.l9{animation:s9 20.84s linear infinite}
+@keyframes s10{0%,13.436%{opacity:0}13.446%,100%{opacity:1}}
+.l10{animation:s10 20.84s linear infinite}
+@keyframes s11{0%,14.779%{opacity:0}14.789%,100%{opacity:1}}
+.l11{animation:s11 20.84s linear infinite}
+@keyframes s12{0%,16.123%{opacity:0}16.133%,100%{opacity:1}}
+.l12{animation:s12 20.84s linear infinite}
+@keyframes s13{0%,17.466%{opacity:0}17.476%,100%{opacity:1}}
+.l13{animation:s13 20.84s linear infinite}
+@keyframes s14{0%,18.810%{opacity:0}18.820%,100%{opacity:1}}
+.l14{animation:s14 20.84s linear infinite}
+@keyframes s15{0%,20.154%{opacity:0}20.164%,100%{opacity:1}}
+.l15{animation:s15 20.84s linear infinite}
+@keyframes s16{0%,21.497%{opacity:0}21.507%,100%{opacity:1}}
+.l16{animation:s16 20.84s linear infinite}
+@keyframes s17{0%,22.841%{opacity:0}22.851%,100%{opacity:1}}
+.l17{animation:s17 20.84s linear infinite}
+@keyframes s18{0%,24.184%{opacity:0}24.194%,100%{opacity:1}}
+.l18{animation:s18 20.84s linear infinite}
+@keyframes s19{0%,25.528%{opacity:0}25.538%,100%{opacity:1}}
+.l19{animation:s19 20.84s linear infinite}
+@keyframes s20{0%,26.871%{opacity:0}26.881%,100%{opacity:1}}
+.l20{animation:s20 20.84s linear infinite}
+@keyframes s21{0%,28.215%{opacity:0}28.225%,100%{opacity:1}}
+.l21{animation:s21 20.84s linear infinite}
+@keyframes s22{0%,29.559%{opacity:0}29.569%,100%{opacity:1}}
+.l22{animation:s22 20.84s linear infinite}
+@keyframes s23{0%,30.902%{opacity:0}30.912%,100%{opacity:1}}
+.l23{animation:s23 20.84s linear infinite}
+@keyframes s24{0%,32.246%{opacity:0}32.256%,100%{opacity:1}}
+.l24{animation:s24 20.84s linear infinite}
+@keyframes s25{0%,33.589%{opacity:0}33.599%,100%{opacity:1}}
+.l25{animation:s25 20.84s linear infinite}
+@keyframes s26{0%,34.933%{opacity:0}34.943%,100%{opacity:1}}
+.l26{animation:s26 20.84s linear infinite}
+@keyframes s27{0%,36.276%{opacity:0}36.286%,100%{opacity:1}}
+.l27{animation:s27 20.84s linear infinite}
+@keyframes s28{0%,37.620%{opacity:0}37.630%,100%{opacity:1}}
+.l28{animation:s28 20.84s linear infinite}
+@keyframes s29{0%,38.964%{opacity:0}38.974%,100%{opacity:1}}
+.l29{animation:s29 20.84s linear infinite}
+@keyframes s30{0%,40.307%{opacity:0}40.317%,100%{opacity:1}}
+.l30{animation:s30 20.84s linear infinite}
+@keyframes s31{0%,41.651%{opacity:0}41.661%,100%{opacity:1}}
+.l31{animation:s31 20.84s linear infinite}
+@keyframes s32{0%,42.994%{opacity:0}43.004%,100%{opacity:1}}
+.l32{animation:s32 20.84s linear infinite}
+@keyframes s33{0%,44.338%{opacity:0}44.348%,100%{opacity:1}}
+.l33{animation:s33 20.84s linear infinite}
+@keyframes s34{0%,45.681%{opacity:0}45.691%,100%{opacity:1}}
+.l34{animation:s34 20.84s linear infinite}
+@keyframes s35{0%,47.025%{opacity:0}47.035%,100%{opacity:1}}
+.l35{animation:s35 20.84s linear infinite}
+@keyframes s36{0%,48.369%{opacity:0}48.379%,100%{opacity:1}}
+.l36{animation:s36 20.84s linear infinite}
+@keyframes s37{0%,49.712%{opacity:0}49.722%,100%{opacity:1}}
+.l37{animation:s37 20.84s linear infinite}
+@keyframes s38{0%,51.056%{opacity:0}51.066%,100%{opacity:1}}
+.l38{animation:s38 20.84s linear infinite}
+@keyframes s39{0%,52.399%{opacity:0}52.409%,100%{opacity:1}}
+.l39{animation:s39 20.84s linear infinite}
+@keyframes s40{0%,53.743%{opacity:0}53.753%,100%{opacity:1}}
+.l40{animation:s40 20.84s linear infinite}
+@keyframes s41{0%,55.086%{opacity:0}55.096%,100%{opacity:1}}
+.l41{animation:s41 20.84s linear infinite}
+@keyframes s42{0%,56.430%{opacity:0}56.440%,100%{opacity:1}}
+.l42{animation:s42 20.84s linear infinite}
+@keyframes s43{0%,57.774%{opacity:0}57.784%,100%{opacity:1}}
+.l43{animation:s43 20.84s linear infinite}
+@keyframes s44{0%,59.117%{opacity:0}59.127%,100%{opacity:1}}
+.l44{animation:s44 20.84s linear infinite}
+@keyframes s45{0%,60.461%{opacity:0}60.471%,100%{opacity:1}}
+.l45{animation:s45 20.84s linear infinite}
+@keyframes s46{0%,61.804%{opacity:0}61.814%,100%{opacity:1}}
+.l46{animation:s46 20.84s linear infinite}
+@keyframes s47{0%,63.148%{opacity:0}63.158%,100%{opacity:1}}
+.l47{animation:s47 20.84s linear infinite}
+@keyframes s48{0%,64.491%{opacity:0}64.501%,100%{opacity:1}}
+.l48{animation:s48 20.84s linear infinite}
+@keyframes s49{0%,65.835%{opacity:0}65.845%,100%{opacity:1}}
+.l49{animation:s49 20.84s linear infinite}
+@keyframes s50{0%,67.179%{opacity:0}67.189%,100%{opacity:1}}
+.l50{animation:s50 20.84s linear infinite}
+@keyframes s51{0%,68.522%{opacity:0}68.532%,100%{opacity:1}}
+.l51{animation:s51 20.84s linear infinite}
+@keyframes s52{0%,69.866%{opacity:0}69.876%,100%{opacity:1}}
+.l52{animation:s52 20.84s linear infinite}
+@keyframes scroll{0%{transform:translateY(0)}29.559%{transform:translateY(0px)}29.569%{transform:translateY(-19px)}30.902%{transform:translateY(-19px)}30.912%{transform:translateY(-38px)}32.246%{transform:translateY(-38px)}32.256%{transform:translateY(-57px)}33.589%{transform:translateY(-57px)}33.599%{transform:translateY(-76px)}34.933%{transform:translateY(-76px)}34.943%{transform:translateY(-95px)}36.276%{transform:translateY(-95px)}36.286%{transform:translateY(-114px)}37.620%{transform:translateY(-114px)}37.630%{transform:translateY(-133px)}38.964%{transform:translateY(-133px)}38.974%{transform:translateY(-152px)}40.307%{transform:translateY(-152px)}40.317%{transform:translateY(-171px)}41.651%{transform:translateY(-171px)}41.661%{transform:translateY(-190px)}42.994%{transform:translateY(-190px)}43.004%{transform:translateY(-209px)}44.338%{transform:translateY(-209px)}44.348%{transform:translateY(-228px)}45.681%{transform:translateY(-228px)}45.691%{transform:translateY(-247px)}47.025%{transform:translateY(-247px)}47.035%{transform:translateY(-266px)}48.369%{transform:translateY(-266px)}48.379%{transform:translateY(-285px)}49.712%{transform:translateY(-285px)}49.722%{transform:translateY(-304px)}51.056%{transform:translateY(-304px)}51.066%{transform:translateY(-323px)}52.399%{transform:translateY(-323px)}52.409%{transform:translateY(-342px)}53.743%{transform:translateY(-342px)}53.753%{transform:translateY(-361px)}55.086%{transform:translateY(-361px)}55.096%{transform:translateY(-380px)}56.430%{transform:translateY(-380px)}56.440%{transform:translateY(-399px)}57.774%{transform:translateY(-399px)}57.784%{transform:translateY(-418px)}59.117%{transform:translateY(-418px)}59.127%{transform:translateY(-437px)}60.461%{transform:translateY(-437px)}60.471%{transform:translateY(-456px)}61.804%{transform:translateY(-456px)}61.814%{transform:translateY(-475px)}63.148%{transform:translateY(-475px)}63.158%{transform:translateY(-494px)}64.491%{transform:translateY(-494px)}64.501%{transform:translateY(-513px)}65.835%{transform:translateY(-513px)}65.845%{transform:translateY(-532px)}67.179%{transform:translateY(-532px)}67.189%{transform:translateY(-551px)}68.522%{transform:translateY(-551px)}68.532%{transform:translateY(-570px)}69.866%{transform:translateY(-570px)}69.876%{transform:translateY(-589px)}100%{transform:translateY(-589px)}}
+.scroll{animation:scroll 20.84s linear infinite}
+</style>
+<rect width="860" height="470" rx="8" fill="#0d1117"/>
+<rect width="860" height="28" rx="8" fill="#161b22"/>
+<rect y="20" width="860" height="8" fill="#161b22"/>
+<circle cx="18" cy="14" r="6" fill="#ff5f56"/>
+<circle cx="38" cy="14" r="6" fill="#ffbd2e"/>
+<circle cx="58" cy="14" r="6" fill="#27c93f"/>
+<text x="430" y="18" text-anchor="middle" fill="#8b949e" style="font-size:12px">jml-lab: end-to-end test</text>
+<clipPath id="win"><rect x="0" y="34" width="860" height="434"/></clipPath>
+<g clip-path="url(#win)"><g class="scroll">
+<text class="l l0" x="16" y="50"><tspan class="cmd">$ ./scripts/e2e-test.sh</tspan></text>
+<text class="l l1" x="16" y="69"><tspan class="t"></tspan></text>
+<text class="l l2" x="16" y="88"><tspan class="head">Webhook gateway (TLS, HMAC, replay, rate limit)</tspan></text>
+<text class="l l3" x="16" y="107"><tspan class="ok">  PASS</tspan><tspan class="t"> unsigned request -&gt; 401</tspan></text>
+<text class="l l4" x="16" y="126"><tspan class="ok">  PASS</tspan><tspan class="t"> wrong secret -&gt; 401</tspan></text>
+<text class="l l5" x="16" y="145"><tspan class="ok">  PASS</tspan><tspan class="t"> timestamp 10 min old -&gt; 401</tspan></text>
+<text class="l l6" x="16" y="164"><tspan class="ok">  PASS</tspan><tspan class="t"> non-JSON content type -&gt; 415</tspan></text>
+<text class="l l7" x="16" y="183"><tspan class="ok">  PASS</tspan><tspan class="t"> GET -&gt; 405</tspan></text>
+<text class="l l8" x="16" y="202"><tspan class="ok">  PASS</tspan><tspan class="t"> n8n API not exposed -&gt; 404</tspan></text>
+<text class="l l9" x="16" y="221"><tspan class="ok">  PASS</tspan><tspan class="t"> TLS 1.1 refused</tspan></text>
+<text class="l l10" x="16" y="240"><tspan class="ok">  PASS</tspan><tspan class="t"> n8n webhook without internal token -&gt; 403</tspan></text>
+<text class="l l11" x="16" y="259"><tspan class="t"></tspan></text>
+<text class="l l12" x="16" y="278"><tspan class="head">Joiner</tspan></text>
+<text class="l l13" x="16" y="297"><tspan class="ok">  PASS</tspan><tspan class="t"> joiner -&gt; 201</tspan></text>
+<text class="l l14" x="16" y="316"><tspan class="ok">  PASS</tspan><tspan class="t"> username derived (umlauts, double name, collisions): zoe.weiss-oeztuerk</tspan></text>
+<text class="l l15" x="16" y="335"><tspan class="ok">  PASS</tspan><tspan class="t"> birthright groups</tspan></text>
+<text class="l l16" x="16" y="354"><tspan class="ok">  PASS</tspan><tspan class="t"> exact replay of the signed request -&gt; 409</tspan></text>
+<text class="l l17" x="16" y="373"><tspan class="ok">  PASS</tspan><tspan class="t"> same employee again (new signature) -&gt; 409 idempotent</tspan></text>
+<text class="l l18" x="16" y="392"><tspan class="ok">  PASS</tspan><tspan class="t"> invalid input -&gt; 400</tspan></text>
+<text class="l l19" x="16" y="411"><tspan class="ok">  PASS</tspan><tspan class="t"> AD: account enabled in OU=Finance</tspan></text>
+<text class="l l20" x="16" y="430"><tspan class="ok">  PASS</tspan><tspan class="t"> ticket holds a one-time password link</tspan></text>
+<text class="l l21" x="16" y="449"><tspan class="ok">  PASS</tspan><tspan class="t"> no password in the ticket</tspan></text>
+<text class="l l22" x="16" y="468"><tspan class="ok">  PASS</tspan><tspan class="t"> password link opens (retrieval step)</tspan></text>
+<text class="l l23" x="16" y="487"><tspan class="ok">  PASS</tspan><tspan class="t"> no password in n8n logs</tspan></text>
+<text class="l l24" x="16" y="506"><tspan class="t"></tspan></text>
+<text class="l l25" x="16" y="525"><tspan class="head">Mover (revoke old access)</tspan></text>
+<text class="l l26" x="16" y="544"><tspan class="ok">  PASS</tspan><tspan class="t"> mover -&gt; 200</tspan></text>
+<text class="l l27" x="16" y="563"><tspan class="ok">  PASS</tspan><tspan class="t"> old department groups revoked</tspan></text>
+<text class="l l28" x="16" y="582"><tspan class="ok">  PASS</tspan><tspan class="t"> new groups added</tspan></text>
+<text class="l l29" x="16" y="601"><tspan class="ok">  PASS</tspan><tspan class="t"> mover for Administrator -&gt; 403</tspan></text>
+<text class="l l30" x="16" y="620"><tspan class="ok">  PASS</tspan><tspan class="t"> privileged mover -&gt; 200</tspan></text>
+<text class="l l31" x="16" y="639"><tspan class="ok">  PASS</tspan><tspan class="t"> privileged group NOT granted directly</tspan></text>
+<text class="l l32" x="16" y="658"><tspan class="t"></tspan></text>
+<text class="l l33" x="16" y="677"><tspan class="head">Four-eyes approval</tspan></text>
+<text class="l l34" x="16" y="696"><tspan class="ok">  PASS</tspan><tspan class="t"> approval ticket created</tspan></text>
+<text class="l l35" x="16" y="715"><tspan class="ok">  PASS</tspan><tspan class="t"> approved by an approver -&gt; group granted</tspan></text>
+<text class="l l36" x="16" y="734"><tspan class="ok">  PASS</tspan><tspan class="t"> audit log references the approval</tspan></text>
+<text class="l l37" x="16" y="753"><tspan class="ok">  PASS</tspan><tspan class="t"> moving away revokes the privileged group</tspan></text>
+<text class="l l38" x="16" y="772"><tspan class="ok">  PASS</tspan><tspan class="t"> self-approval (approver = requester) -&gt; not granted</tspan></text>
+<text class="l l39" x="16" y="791"><tspan class="t"></tspan></text>
+<text class="l l40" x="16" y="810"><tspan class="head">Leaver</tspan></text>
+<text class="l l41" x="16" y="829"><tspan class="ok">  PASS</tspan><tspan class="t"> leaver -&gt; 202</tspan></text>
+<text class="l l42" x="16" y="848"><tspan class="ok">  PASS</tspan><tspan class="t"> account disabled (uac 514)</tspan></text>
+<text class="l l43" x="16" y="867"><tspan class="ok">  PASS</tspan><tspan class="t"> moved to OU=Disabled</tspan></text>
+<text class="l l44" x="16" y="886"><tspan class="ok">  PASS</tspan><tspan class="t"> all groups removed</tspan></text>
+<text class="l l45" x="16" y="905"><tspan class="t"></tspan></text>
+<text class="l l46" x="16" y="924"><tspan class="head">Detection (Loki + Grafana -&gt; n8n -&gt; ticket)</tspan></text>
+<text class="l l47" x="16" y="943"><tspan class="ok">  PASS</tspan><tspan class="t"> out-of-band group change -&gt; security alert</tspan></text>
+<text class="l l48" x="16" y="962"><tspan class="t"></tspan></text>
+<text class="l l49" x="16" y="981"><tspan class="head">Rate limiting (last, it uses up the burst)</tspan></text>
+<text class="l l50" x="16" y="1000"><tspan class="ok">  PASS</tspan><tspan class="t"> 40 requests in a burst -&gt; 429 Too Many Requests</tspan></text>
+<text class="l l51" x="16" y="1019"><tspan class="t"></tspan></text>
+<text class="l l52" x="16" y="1038"><tspan class="sum">36 passed, 0 failed</tspan></text>
+</g></g></svg>

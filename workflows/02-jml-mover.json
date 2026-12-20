@@ -18,7 +18,7 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlWebhookCred01",
-          "name": "JML Webhook (HR system)"
+          "name": "JML Webhook (gateway)"
         }
       },
       "id": "cf45c7ec-0ffd-4b38-a172-11ddca0c069f",
@@ -103,7 +103,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst body = $('Webhook Mover').first().json.body || {};\nconst roles = $('AD: Load role model').first().json;\nconst res = $('AD: Read user').first().json;\nconst errors = [];\nlet httpStatus = 400;\nconst p = {\n  username: s(body.username).toLowerCase(),\n  newDepartment: s(body.newDepartment),\n  newJobTitle: s(body.newJobTitle),\n  effectiveDate: s(body.effectiveDate) || today,\n  managerEmail: s(body.managerEmail).toLowerCase(),\n};\nconst user = res.statusCode === 200 ? res.body : null;\nif (!user) { errors.push('User ' + p.username + ' not found'); httpStatus = 404; }\nelse {\n  if (!user.managed) { errors.push('Account is outside the managed OU'); httpStatus = 403; }\n  if (!user.enabled) errors.push('Account is disabled (leaver?) - move not possible');\n}\nif (!roles.departments[p.newDepartment]) errors.push(\"Unknown department '\" + p.newDepartment + \"'\");\nif (!isDate(p.effectiveDate)) errors.push('effectiveDate must be YYYY-MM-DD');\nif (!isMail(p.managerEmail)) errors.push('managerEmail is missing or invalid');\nif (errors.length) return [{ json: { valid: false, errors, httpStatus } }];\n\nconst newTitle = p.newJobTitle || user.jobTitle || '';\nconst target = birthright(roles, p.newDepartment, newTitle);\nconst managed = managedGroups(roles);\nconst current = user.groups || [];\n// Everything managed that does not belong to the new role is revoked (no privilege creep)\nconst toRemove = current.filter((g) => managed.has(g) && !target.includes(g));\nconst toAdd = target.filter((g) => !current.includes(g));\n// Unmanaged groups are NOT removed automatically but reported for review\nconst unmanaged = current.filter((g) => !managed.has(g) && g !== 'Domain Users');\nreturn [{ json: {\n  valid: true, person: p, user, newTitle,\n  newOu: roles.departments[p.newDepartment].ou,\n  toAdd, toRemove, unmanaged,\n} }];\n"
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n// Privileged groups are never part of an automatic grant (four-eyes approval instead)\nconst privilegedSet = (roles) => new Set(Object.keys(roles.privilegedGroups || {}));\n\nconst body = $('Webhook Mover').first().json.body || {};\nconst roles = $('AD: Load role model').first().json;\nconst res = $('AD: Read user').first().json;\nconst errors = [];\nlet httpStatus = 400;\nconst p = {\n  username: s(body.username).toLowerCase(),\n  newDepartment: s(body.newDepartment),\n  newJobTitle: s(body.newJobTitle),\n  effectiveDate: s(body.effectiveDate) || today,\n  managerEmail: s(body.managerEmail).toLowerCase(),\n};\nconst user = res.statusCode === 200 ? res.body : null;\nif (!user) { errors.push('User ' + p.username + ' not found'); httpStatus = 404; }\nelse {\n  if (!user.managed) { errors.push('Account is outside the managed OU'); httpStatus = 403; }\n  if (!user.enabled) errors.push('Account is disabled (leaver?) - move not possible');\n}\nif (!roles.departments[p.newDepartment]) errors.push(\"Unknown department '\" + p.newDepartment + \"'\");\nif (!isDate(p.effectiveDate)) errors.push('effectiveDate must be YYYY-MM-DD');\nif (!isMail(p.managerEmail)) errors.push('managerEmail is missing or invalid');\nif (errors.length) return [{ json: { valid: false, errors, httpStatus } }];\n\nconst newTitle = p.newJobTitle || user.jobTitle || '';\nconst target = birthright(roles, p.newDepartment, newTitle);\nconst managed = managedGroups(roles);\nfor (const g of privilegedSet(roles)) managed.add(g);\nconst current = user.groups || [];\n// Everything managed that does not belong to the new role is revoked (no privilege creep)\nconst toRemove = current.filter((g) => managed.has(g) && !target.includes(g));\n// Privileged groups are NOT added here: they wait for a four-eyes approval\nconst priv = privilegedSet(roles);\nconst toAddAll = target.filter((g) => !current.includes(g));\nconst toAdd = toAddAll.filter((g) => !priv.has(g));\nconst needsApproval = toAddAll.filter((g) => priv.has(g));\n// Unmanaged groups are NOT removed automatically but reported for review\nconst unmanaged = current.filter((g) => !managed.has(g) && g !== 'Domain Users');\nreturn [{ json: {\n  valid: true, person: p, user, newTitle,\n  newOu: roles.departments[p.newDepartment].ou,\n  toAdd, toRemove, unmanaged, needsApproval,\n} }];\n"
       },
       "notes": "Target vs. current group comparison",
       "notesInFlow": true,
@@ -273,7 +273,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst v = $('Validate & access diff').first().json;\nconst r = $input.first().json;\nconst u = v.user;\nconst body = [\n  '<p>Department/role change for <b>' + esc(u.displayName) + '</b> (<code>' + esc(u.username) + '</code>), effective ' + esc(v.person.effectiveDate) + '</p>',\n  '<ul>',\n  '<li>Department: ' + esc(u.department) + ' &rarr; <b>' + esc(v.person.newDepartment) + '</b></li>',\n  '<li>Job title: ' + esc(u.jobTitle) + ' &rarr; <b>' + esc(v.newTitle) + '</b></li>',\n  '<li>OU: <code>' + esc(u.ou) + '</code> &rarr; <code>' + esc(r.ou) + '</code></li>',\n  '</ul>',\n  '<p><b>Added:</b></p>' + (r.added.length ? '<ul>' + r.added.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '<p>-</p>'),\n  '<p><b>Revoked (previous role):</b></p>' + (r.removed.length ? '<ul>' + r.removed.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '<p>-</p>'),\n  (v.unmanaged.length ? '<p><b>&#9888; Unmanaged groups - please check in an access review:</b></p>' + '<ul>' + v.unmanaged.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : ''),\n  '<p><b>Checklist:</b></p><ul>',\n  '<li>[ ] Revoke access to business applications of the previous department</li>',\n  '<li>[ ] Review shares/mailboxes of the previous department</li>',\n  '<li>[ ] New manager confirms the access rights</li>',\n  '</ul><p><i>Created automatically by n8n (JML automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Move: ' + u.displayName + ' (' + u.department + ' -> ' + v.person.newDepartment + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + v.person.managerEmail,\n  priority: '2 normal',\n  state: 'new',\n  tags: 'jml,mover,' + v.person.newDepartment.toLowerCase(),\n  article: { subject: 'Move ' + u.displayName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n// Privileged groups are never part of an automatic grant (four-eyes approval instead)\nconst privilegedSet = (roles) => new Set(Object.keys(roles.privilegedGroups || {}));\n\nconst v = $('Validate & access diff').first().json;\nconst r = $input.first().json;\nconst u = v.user;\nconst body = [\n  '<p>Department/role change for <b>' + esc(u.displayName) + '</b> (<code>' + esc(u.username) + '</code>), effective ' + esc(v.person.effectiveDate) + '</p>',\n  '<ul>',\n  '<li>Department: ' + esc(u.department) + ' &rarr; <b>' + esc(v.person.newDepartment) + '</b></li>',\n  '<li>Job title: ' + esc(u.jobTitle) + ' &rarr; <b>' + esc(v.newTitle) + '</b></li>',\n  '<li>OU: <code>' + esc(u.ou) + '</code> &rarr; <code>' + esc(r.ou) + '</code></li>',\n  '</ul>',\n  '<p><b>Added:</b></p>' + (r.added.length ? '<ul>' + r.added.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '<p>-</p>'),\n  '<p><b>Revoked (previous role):</b></p>' + (r.removed.length ? '<ul>' + r.removed.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '<p>-</p>'),\n  (v.unmanaged.length ? '<p><b>&#9888; Unmanaged groups - please check in an access review:</b></p>' + '<ul>' + v.unmanaged.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : ''),\n  (v.needsApproval.length ? '<p><b>&#128274; Waiting for four-eyes approval (ticket in IT-Approvals):</b></p>' + '<ul>' + v.needsApproval.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : ''),\n  '<p><b>Checklist:</b></p><ul>',\n  '<li>[ ] Revoke access to business applications of the previous department</li>',\n  '<li>[ ] Review shares/mailboxes of the previous department</li>',\n  '<li>[ ] New manager confirms the access rights</li>',\n  '</ul><p><i>Created automatically by n8n (JML automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Move: ' + u.displayName + ' (' + u.department + ' -> ' + v.person.newDepartment + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + v.person.managerEmail,\n  priority: '2 normal',\n  state: 'new',\n  tags: 'jml,mover,' + v.person.newDepartment.toLowerCase(),\n  article: { subject: 'Move ' + u.displayName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
       },
       "id": "4262d6fd-a8a3-4ea4-ab51-b9af9c4ca206",
       "position": [
@@ -317,19 +317,100 @@
       ]
     },
     {
+      "name": "Privileged groups requested?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "41a4c978-6de3-401c-a4ee-6a2522d56f55",
+              "leftValue": "={{ $('Validate & access diff').first().json.needsApproval.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cad22db6-2fa7-4ec1-a299-6c0f1a097fae",
+      "position": [
+        2200,
+        -100
+      ]
+    },
+    {
+      "name": "Build approval request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n// Privileged groups are never part of an automatic grant (four-eyes approval instead)\nconst privilegedSet = (roles) => new Set(Object.keys(roles.privilegedGroups || {}));\n\nconst v = $('Validate & access diff').first().json;\nconst mt = $('Zammad: Move ticket').first().json;\nconst u = v.user;\n// Machine-readable request; the approval workflow only trusts it if THIS service account wrote it\nconst request = {\n  username: u.username,\n  groups: v.needsApproval,\n  requestedBy: v.person.managerEmail,\n  moveTicket: { id: mt.id, number: mt.number },\n};\nconst body = [\n  'Four-eyes approval required (privileged access).',\n  '',\n  'User:         ' + u.displayName + ' (' + u.username + ')',\n  'New role:     ' + v.person.newDepartment + ' - ' + v.newTitle,\n  'Groups:       ' + v.needsApproval.join(', '),\n  'Requested by: ' + v.person.managerEmail,\n  'Move ticket:  #' + mt.number,\n  '',\n  'Decide by setting the ticket state to \"approved\" or \"rejected\".',\n  'The approver must be on the approver list and must not be the requester.',\n  '',\n  'JML-ACCESS-REQUEST v1',\n  JSON.stringify(request),\n].join('\\n');\nreturn [{ json: { ticket: {\n  title: 'Approval required: ' + v.needsApproval.join(', ') + ' for ' + u.username,\n  group: 'IT-Approvals',\n  customer_id: 'guess:' + v.person.managerEmail,\n  priority: '2 normal',\n  state: 'new',\n  tags: 'jml,approval,privileged',\n  article: { subject: 'Access request ' + u.username, body, type: 'note', internal: true, content_type: 'text/plain' },\n} } }];\n"
+      },
+      "id": "13303481-530a-4572-a0d6-a35da8740321",
+      "position": [
+        2420,
+        -200
+      ]
+    },
+    {
+      "name": "Zammad: Approval ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://zammad-nginx:8080/api/v1/tickets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ 'n8n:' + $workflow.name + ':exec-' + $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ticket) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "jmlZammadCred001",
+          "name": "JML Zammad API"
+        }
+      },
+      "id": "37929135-b1f9-463a-a892-f581f4513792",
+      "position": [
+        2640,
+        -200
+      ]
+    },
+    {
       "name": "Respond 200",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({\n  status: 'moved',\n  username: $('AD: Adjust groups').first().json.username,\n  ou: $('AD: Adjust groups').first().json.ou,\n  added: $('AD: Adjust groups').first().json.added,\n  removed: $('AD: Adjust groups').first().json.removed,\n  unmanagedForReview: $('Validate & access diff').first().json.unmanaged,\n  ticket: { id: $json.id, number: $json.number }\n}) }}",
+        "responseBody": "={{ JSON.stringify({\n  status: 'moved',\n  username: $('AD: Adjust groups').first().json.username,\n  ou: $('AD: Adjust groups').first().json.ou,\n  added: $('AD: Adjust groups').first().json.added,\n  removed: $('AD: Adjust groups').first().json.removed,\n  unmanagedForReview: $('Validate & access diff').first().json.unmanaged,\n  pendingApproval: $('Validate & access diff').first().json.needsApproval.length\n    ? { groups: $('Validate & access diff').first().json.needsApproval, ticket: { id: $('Zammad: Approval ticket').first().json.id, number: $('Zammad: Approval ticket').first().json.number } }\n    : null,\n  ticket: { id: $('Zammad: Move ticket').first().json.id, number: $('Zammad: Move ticket').first().json.number }\n}) }}",
         "options": {
           "responseCode": 200
         }
       },
       "id": "b33ee36c-6818-4c2b-a0b2-a3a5d16b7f14",
       "position": [
-        2200,
+        2860,
         -100
       ]
     },
@@ -338,9 +419,9 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "parameters": {
-        "content": "## Mover\n`POST /webhook/jml/mover`\n\n1. Load user + role model\n2. Target vs. current: add new birthright groups, **revoke old managed groups** (prevents privilege creep)\n3. Move OU, update department/title\n4. Ticket with access diff + unmanaged groups for access review",
-        "width": 520,
-        "height": 280
+        "content": "## Mover\n`POST https://localhost:8443/webhook/jml/mover` (HMAC-signed)\n\n1. Load user + role model\n2. Target vs. current: add new birthright groups, **revoke old managed groups** (prevents privilege creep)\n3. Move OU, update department/title\n4. Ticket with access diff + unmanaged groups for access review\n5. **Privileged groups:** approval ticket in `IT-Approvals` instead of a grant (four-eyes, see *JML - Access Approval*)",
+        "width": 560,
+        "height": 320
       },
       "id": "fd354d80-e537-4e9d-a721-07f3f6d7f903",
       "position": [
@@ -460,6 +541,46 @@
       "main": [
         [
           {
+            "node": "Privileged groups requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Privileged groups requested?": {
+      "main": [
+        [
+          {
+            "node": "Build approval request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build approval request": {
+      "main": [
+        [
+          {
+            "node": "Zammad: Approval ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zammad: Approval ticket": {
+      "main": [
+        [
+          {
             "node": "Respond 200",
             "type": "main",
             "index": 0
@@ -473,7 +594,5 @@
     "errorWorkflow": "jmlErrorHandler1",
     "saveManualExecutions": true
   },
-  "pinData": {},
-  "versionId": "4f96d384-2a36-4349-93f0-a9356cbdafda",
-  "tags": []
+  "pinData": {}
 }

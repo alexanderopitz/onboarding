@@ -31,6 +31,15 @@ fi
 
 cp "$PRIVATE/krb5.conf" /etc/krb5.conf
 
+# JSON audit logs for directory changes made THROUGH THE NETWORK (LDAP, RPC).
+# The AD API writes locally to sam.ldb and does not show up here, so every
+# group change in these logs happened outside the JML workflow -> detection rule.
+# Shipped to Loki by Alloy (profile "siem"), see docs/detection.md.
+AUDIT_DIR=/var/log/jml
+mkdir -p "$AUDIT_DIR"
+sed -i '/^\s*log level = /d' /etc/samba/smb.conf
+sed -i "/^\[global\]/a\\	log level = 1 dsdb_json_audit:5@${AUDIT_DIR}/samba-dsdb.json dsdb_group_json_audit:5@${AUDIT_DIR}/samba-group.json dsdb_password_json_audit:5@${AUDIT_DIR}/samba-password.json auth_json_audit:3@${AUDIT_DIR}/samba-auth.json" /etc/samba/smb.conf
+
 samba --foreground --no-process-group &
 SAMBA_PID=$!
 

@@ -1,0 +1,38 @@
+{
+  "uid": "jml-identity",
+  "title": "JML identity audit",
+  "tags": ["jml", "identity", "security"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "time": { "from": "now-24h", "to": "now" },
+  "refresh": "30s",
+  "panels": [
+    {
+      "type": "timeseries", "title": "Changes by the JML workflows (AD API)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [{ "refId": "A", "expr": "sum by (action) (count_over_time({job=\"jml-ad-api\"} [$__auto]))", "legendFormat": "{{action}}" }]
+    },
+    {
+      "type": "timeseries", "title": "Changes outside the workflow (Samba audit via LDAP/RPC)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        { "refId": "A", "expr": "sum(count_over_time({job=\"samba-audit\", type=\"groupChange\"} [$__auto]))", "legendFormat": "group changes" },
+        { "refId": "B", "expr": "sum(count_over_time({job=\"samba-audit\", type=\"dsdbChange\"} |~ \"\\\"operation\\\": \\\"(Add|Delete)\\\"|userAccountControl\" |~ \"(OU=Lab|CN=Users),DC=\" [$__auto]))", "legendFormat": "account changes" }
+      ]
+    },
+    {
+      "type": "logs", "title": "AD API audit log",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 12 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [{ "refId": "A", "expr": "{job=\"jml-ad-api\"}" }]
+    },
+    {
+      "type": "logs", "title": "Out-of-band group changes (Samba)",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 12 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [{ "refId": "A", "expr": "{job=\"samba-audit\", type=\"groupChange\"}" }]
+    }
+  ]
+}

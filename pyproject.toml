@@ -1,0 +1,28 @@
+# Tooling configuration only (the AD API itself has no dependencies).
+[project]
+name = "jml-lab"
+version = "0.0.0"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["samba", "lite"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, bugbear, bandit (security), pyupgrade, simplify, imports
+select = ["E", "F", "W", "B", "S", "UP", "SIM", "I"]
+ignore = [
+  "S603",  # subprocess without shell: intended (argv list, validated input)
+  "S607",  # samba-tool/ldbsearch are resolved via PATH inside the container
+  "S104",  # binding to 0.0.0.0 is intended inside the container
+  "SIM108",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]  # asserts and dummy secrets are fine in tests
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["samba", "lite"]
+addopts = "-q"

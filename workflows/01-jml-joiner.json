@@ -18,7 +18,7 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "jmlWebhookCred01",
-          "name": "JML Webhook (HR system)"
+          "name": "JML Webhook (gateway)"
         }
       },
       "id": "29e525cb-1917-4453-a4a2-4eac7372751a",
@@ -64,7 +64,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst body = $('Webhook Joiner').first().json.body || {};\nconst roles = $('AD: Load role model').first().json;\nconst errors = [];\nconst p = {\n  employeeId: s(body.employeeId),\n  firstName: s(body.firstName),\n  lastName: s(body.lastName),\n  department: s(body.department),\n  jobTitle: s(body.jobTitle),\n  startDate: s(body.startDate),\n  managerEmail: s(body.managerEmail).toLowerCase(),\n};\nif (!/^[A-Za-z0-9-]{1,32}$/.test(p.employeeId)) errors.push('employeeId is missing or invalid');\nfor (const k of ['firstName', 'lastName']) {\n  if (!/^[\\p{L}' .-]{1,64}$/u.test(p[k])) errors.push(k + ' is missing or invalid');\n}\nif (!roles.departments[p.department]) {\n  errors.push(\"Unknown department '\" + p.department + \"' (allowed: \" + Object.keys(roles.departments).join(', ') + ')');\n}\nif (!isDate(p.startDate)) errors.push('startDate must be YYYY-MM-DD');\nif (!isMail(p.managerEmail)) errors.push('managerEmail is missing or invalid');\n\n// Username: firstname.lastname, umlauts transliterated, max. 20 chars (sAMAccountName)\nconst translit = (x) => x.toLowerCase()\n  .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')\n  .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/[^a-z0-9-]/g, '');\nconst usernameBase = (translit(p.firstName) + '.' + translit(p.lastName)).slice(0, 20).replace(/[.-]+$/, '');\n\n// Birthright entitlements from the role model (RBAC)\nconst dept = roles.departments[p.department] || { ou: roles.usersOu, groups: [] };\nconst groups = birthright(roles, p.department, p.jobTitle);\n\n// Only enable the account on the start date (no active account without an employee)\nconst activateLater = p.startDate > today;\nreturn [{ json: {\n  valid: errors.length === 0, errors, person: p, usernameBase,\n  ou: dept.ou, groups, mailDomain: roles.mailDomain,\n  activateLater, activateAt: p.startDate + 'T07:00:00',\n} }];\n"
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n// Privileged groups are never part of an automatic grant (four-eyes approval instead)\nconst privilegedSet = (roles) => new Set(Object.keys(roles.privilegedGroups || {}));\n\nconst body = $('Webhook Joiner').first().json.body || {};\nconst roles = $('AD: Load role model').first().json;\nconst errors = [];\nconst p = {\n  employeeId: s(body.employeeId),\n  firstName: s(body.firstName),\n  lastName: s(body.lastName),\n  department: s(body.department),\n  jobTitle: s(body.jobTitle),\n  startDate: s(body.startDate),\n  managerEmail: s(body.managerEmail).toLowerCase(),\n};\nif (!/^[A-Za-z0-9-]{1,32}$/.test(p.employeeId)) errors.push('employeeId is missing or invalid');\nfor (const k of ['firstName', 'lastName']) {\n  if (!/^[\\p{L}' .-]{1,64}$/u.test(p[k])) errors.push(k + ' is missing or invalid');\n}\nif (!roles.departments[p.department]) {\n  errors.push(\"Unknown department '\" + p.department + \"' (allowed: \" + Object.keys(roles.departments).join(', ') + ')');\n}\nif (!isDate(p.startDate)) errors.push('startDate must be YYYY-MM-DD');\nif (!isMail(p.managerEmail)) errors.push('managerEmail is missing or invalid');\n\n// The username (firstname.lastname, umlauts, 20-char limit, collisions) is derived by\n// the AD API - see samba/ad_api.py and tests/test_usernames.py\n\n// Birthright entitlements from the role model (RBAC). Privileged groups are never\n// granted to a joiner automatically - they need a four-eyes approval (mover/access request).\nconst dept = roles.departments[p.department] || { ou: roles.usersOu, groups: [] };\nconst priv = privilegedSet(roles);\nconst allGroups = birthright(roles, p.department, p.jobTitle);\nconst groups = allGroups.filter((g) => !priv.has(g));\nconst privilegedSkipped = allGroups.filter((g) => priv.has(g));\n\n// Only enable the account on the start date (no active account without an employee)\nconst activateLater = p.startDate > today;\nreturn [{ json: {\n  valid: errors.length === 0, errors, person: p,\n  ou: dept.ou, groups, privilegedSkipped, mailDomain: roles.mailDomain,\n  activateLater, activateAt: p.startDate + 'T07:00:00',\n} }];\n"
       },
       "notes": "Required fields, department, username, groups",
       "notesInFlow": true,
@@ -130,7 +130,7 @@
       "typeVersion": 4.2,
       "parameters": {
         "method": "GET",
-        "url": "={{ 'http://samba-dc:8000/usernames/available?base=' + encodeURIComponent($json.usernameBase) }}",
+        "url": "={{ 'http://samba-dc:8000/usernames/available?givenName=' + encodeURIComponent($json.person.firstName) + '&surname=' + encodeURIComponent($json.person.lastName) }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
@@ -303,7 +303,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n\nconst v = $('Validate & RBAC').first().json;\nconst u = $('Check result').first().json.user;\nconst g = $input.first().json;\nconst p = v.person;\nconst body = [\n  '<p>New employee: <b>' + esc(p.firstName + ' ' + p.lastName) + '</b> (employee ID ' + esc(p.employeeId) + ')</p>',\n  '<ul>',\n  '<li>Department: ' + esc(p.department) + (p.jobTitle ? ' - ' + esc(p.jobTitle) : '') + '</li>',\n  '<li>Start date: ' + esc(p.startDate) + '</li>',\n  '<li>Username: <code>' + esc(u.username) + '</code> / ' + esc(u.mail) + '</li>',\n  '<li>OU: <code>' + esc(u.ou) + '</code></li>',\n  '<li>Account: ' + (v.activateLater ? 'created, <b>disabled until the start date</b> (enabled automatically)' : 'active') + '</li>',\n  '</ul>',\n  '<p><b>AD groups (birthright):</b></p>' + '<ul>' + g.groups.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>',\n  '<p><b>IT checklist:</b></p>',\n  '<ul>',\n  '<li>[ ] Prepare hardware (laptop, monitor, headset)</li>',\n  '<li>[ ] Hand over the initial password in person after verifying identity (see internal note)</li>',\n  '<li>[ ] Assist with MFA enrollment on day one</li>',\n  '<li>[ ] Grant access to business applications outside AD (per role only)</li>',\n  '<li>[ ] Schedule security awareness training</li>',\n  '</ul>',\n  '<p><i>Created automatically by n8n (JML automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Onboarding: ' + p.firstName + ' ' + p.lastName + ' (' + p.department + ', starts ' + p.startDate + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + p.managerEmail,\n  priority: '2 normal',\n  state: 'new',\n  tags: 'jml,joiner,' + p.department.toLowerCase(),\n  article: { subject: 'Onboarding ' + p.firstName + ' ' + p.lastName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
+        "jsCode": "const s = (v) => (typeof v === 'string' ? v.trim() : '');\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst today = new Date().toISOString().slice(0, 10);\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && !isNaN(Date.parse(d));\nconst isMail = (m) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i.test(m);\nconst titleGroupsFor = (roles, title) => Object.entries(roles.jobTitleGroups || {})\n  .filter(([t]) => (title || '').toLowerCase().includes(t.toLowerCase()))\n  .flatMap(([, g]) => g);\nconst managedGroups = (roles) => new Set([\n  ...(roles.baselineGroups || []),\n  ...Object.values(roles.departments || {}).flatMap((d) => d.groups),\n  ...Object.values(roles.jobTitleGroups || {}).flat(),\n]);\nconst birthright = (roles, dept, title) => [...new Set([\n  ...(roles.baselineGroups || []), ...((roles.departments[dept] || {}).groups || []), ...titleGroupsFor(roles, title),\n])];\n// Privileged groups are never part of an automatic grant (four-eyes approval instead)\nconst privilegedSet = (roles) => new Set(Object.keys(roles.privilegedGroups || {}));\n\nconst v = $('Validate & RBAC').first().json;\nconst u = $('Check result').first().json.user;\nconst g = $input.first().json;\nconst p = v.person;\nconst body = [\n  '<p>New employee: <b>' + esc(p.firstName + ' ' + p.lastName) + '</b> (employee ID ' + esc(p.employeeId) + ')</p>',\n  '<ul>',\n  '<li>Department: ' + esc(p.department) + (p.jobTitle ? ' - ' + esc(p.jobTitle) : '') + '</li>',\n  '<li>Start date: ' + esc(p.startDate) + '</li>',\n  '<li>Username: <code>' + esc(u.username) + '</code> / ' + esc(u.mail) + '</li>',\n  '<li>OU: <code>' + esc(u.ou) + '</code></li>',\n  '<li>Account: ' + (v.activateLater ? 'created, <b>disabled until the start date</b> (enabled automatically)' : 'active') + '</li>',\n  '</ul>',\n  '<p><b>AD groups (birthright):</b></p>' + '<ul>' + g.groups.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>',\n  (v.privilegedSkipped.length ? '<p><b>&#9888; Not granted automatically (privileged, needs a four-eyes approval):</b></p>' + '<ul>' + v.privilegedSkipped.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : ''),\n  '<p><b>IT checklist:</b></p>',\n  '<ul>',\n  '<li>[ ] Prepare hardware (laptop, monitor, headset)</li>',\n  '<li>[ ] Open the one-time password link together with the employee after verifying identity (see internal note)</li>',\n  '<li>[ ] Assist with MFA enrollment on day one</li>',\n  '<li>[ ] Grant access to business applications outside AD (per role only)</li>',\n  '<li>[ ] Schedule security awareness training</li>',\n  '</ul>',\n  '<p><i>Created automatically by n8n (JML automation).</i></p>',\n].join('');\nreturn [{ json: { ticket: {\n  title: 'Onboarding: ' + p.firstName + ' ' + p.lastName + ' (' + p.department + ', starts ' + p.startDate + ')',\n  group: 'IT-Onboarding',\n  customer_id: 'guess:' + p.managerEmail,\n  priority: '2 normal',\n  state: 'new',\n  tags: 'jml,joiner,' + p.department.toLowerCase(),\n  article: { subject: 'Onboarding ' + p.firstName + ' ' + p.lastName, body, type: 'note', internal: false, content_type: 'text/html' },\n} } }];\n"
       },
       "id": "94532cc9-ad21-4f35-a33b-ba348fe198d7",
       "position": [
@@ -347,7 +347,7 @@
       ]
     },
     {
-      "name": "Zammad: Internal note (initial password)",
+      "name": "Zammad: Internal note (password link)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
@@ -366,7 +366,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  ticket_id: $json.id,\n  type: 'note',\n  internal: true,\n  content_type: 'text/html',\n  subject: 'Initial password (internal)',\n  body: '<p>Initial password for <code>' + $('Check result').first().json.user.username + '</code>: <code>' + $('Check result').first().json.user.initialPassword + '</code></p><p>Must be changed at first sign-in. Hand over in person only, after checking ID. Never send by email.</p>'\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  ticket_id: $json.id,\n  type: 'note',\n  internal: true,\n  content_type: 'text/html',\n  subject: 'Initial password (one-time link)',\n  body: '<p>One-time link to the initial password of <code>' + $('Check result').first().json.user.username + '</code>:</p><p><a href=\"' + $('Check result').first().json.user.passwordLink.url + '\">' + $('Check result').first().json.user.passwordLink.url + '</a></p><p>Works for <b>' + $('Check result').first().json.user.passwordLink.expiresAfterViews + ' view</b> and expires after ' + $('Check result').first().json.user.passwordLink.expiresAfterDays + ' days. Open it together with the employee after checking their ID. If the link was already used, reset the password (the link may have been intercepted).</p><p>The password itself is stored neither in n8n nor in this ticket.</p>'\n}) }}",
         "options": {}
       },
       "credentials": {
@@ -375,9 +375,9 @@
           "name": "JML Zammad API"
         }
       },
-      "notes": "Visible to agents only (internal)",
+      "notes": "Only the one-time link, never the password",
       "notesInFlow": true,
-      "id": "543d92f5-2738-4f8f-a0bd-a283e9793822",
+      "id": "e1b4652a-1041-4b80-a660-df424ee6f1ac",
       "position": [
         2420,
         -200
@@ -389,7 +389,7 @@
       "typeVersion": 1.1,
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({\n  status: 'created',\n  username: $('Check result').first().json.user.username,\n  mail: $('Check result').first().json.user.mail,\n  enabled: !$('Validate & RBAC').first().json.activateLater,\n  activateAt: $('Validate & RBAC').first().json.activateLater ? $('Validate & RBAC').first().json.activateAt : null,\n  groups: $('AD: Assign groups').first().json.groups,\n  ticket: { id: $('Zammad: Onboarding ticket').first().json.id, number: $('Zammad: Onboarding ticket').first().json.number }\n}) }}",
+        "responseBody": "={{ JSON.stringify({\n  status: 'created',\n  username: $('Check result').first().json.user.username,\n  mail: $('Check result').first().json.user.mail,\n  enabled: !$('Validate & RBAC').first().json.activateLater,\n  activateAt: $('Validate & RBAC').first().json.activateLater ? $('Validate & RBAC').first().json.activateAt : null,\n  groups: $('AD: Assign groups').first().json.groups,\n  privilegedNotGranted: $('Validate & RBAC').first().json.privilegedSkipped,\n  ticket: { id: $('Zammad: Onboarding ticket').first().json.id, number: $('Zammad: Onboarding ticket').first().json.number }\n}) }}",
         "options": {
           "responseCode": 201
         }
@@ -520,9 +520,9 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "parameters": {
-        "content": "## Joiner\n`POST /webhook/jml/joiner` (header `X-JML-Token`)\n\n1. Load role model, validate input\n2. Derive a unique username\n3. Create the account in Samba AD (idempotent via employee ID)\n4. Assign birthright groups\n5. Onboarding ticket + internal password note in Zammad\n6. Start date in the future: the account stays disabled and is enabled on the start date",
-        "width": 520,
-        "height": 300
+        "content": "## Joiner\n`POST https://localhost:8443/webhook/jml/joiner` (HMAC-signed, via the gateway)\n\n1. Load role model, validate input\n2. AD API derives a unique username\n3. Create the account in Samba AD (idempotent via employee ID)\n4. Assign birthright groups (privileged groups never)\n5. Onboarding ticket + one-time password link (Password Pusher)\n6. Start date in the future: the account stays disabled and is enabled on the start date",
+        "width": 540,
+        "height": 320
       },
       "id": "2276aaff-3abe-4db2-ac2d-a340788e620d",
       "position": [
@@ -660,14 +660,14 @@
       "main": [
         [
           {
-            "node": "Zammad: Internal note (initial password)",
+            "node": "Zammad: Internal note (password link)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Zammad: Internal note (initial password)": {
+    "Zammad: Internal note (password link)": {
       "main": [
         [
           {
@@ -728,7 +728,5 @@
     "errorWorkflow": "jmlErrorHandler1",
     "saveManualExecutions": true
   },
-  "pinData": {},
-  "versionId": "7ad63c2e-1b5c-4d70-818e-3dffa9927b61",
-  "tags": []
+  "pinData": {}
 }

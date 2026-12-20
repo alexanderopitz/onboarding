@@ -1,0 +1,108 @@
+# Detection rules for identity changes OUTSIDE the JML workflow.
+#
+# Why this works: the AD API (the only legitimate path for the automation) writes
+# locally to sam.ldb. Samba's JSON audit only records changes that arrive over the
+# network (LDAP, RPC: RSAT, ldapmodify, PowerShell AD module, an attacker ...).
+# So every group change in the Samba audit log is "out of band" by definition.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: n8n-jml
+    receivers:
+      - uid: n8n-jml-webhook
+        type: webhook
+        disableResolveMessage: true
+        settings:
+          url: http://n8n:5678/webhook/jml/security-alert
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: $ALERT_WEBHOOK_TOKEN
+
+policies:
+  - orgId: 1
+    receiver: n8n-jml
+    group_by: [alertname]
+    group_wait: 10s
+    group_interval: 1m
+    repeat_interval: 4h
+
+groups:
+  - orgId: 1
+    name: jml-identity-detections
+    folder: JML
+    interval: 30s
+    rules:
+      - uid: jml-group-change-oob
+        title: AD group membership changed outside the JML workflow
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: high
+          mitre: T1098.007   # Account Manipulation: Additional Local or Domain Groups
+        annotations:
+          summary: AD group membership changed outside the JML workflow
+          description: >-
+            Samba recorded a group membership change that came in over LDAP/RPC.
+            The JML automation never uses that path, so someone changed access rights
+            directly (admin tool, script or attacker). Check who did it and whether
+            there is an approved request.
+          runbook_url: docs/detection.md
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: sum(count_over_time({job="samba-audit", type="groupChange"} [5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last, settings: { mode: replaceNN, replaceWithValue: 0 } }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+
+      - uid: jml-account-change-oob
+        title: AD account created, deleted or (de)activated outside the JML workflow
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: high
+          mitre: T1136.002   # Create Account: Domain Account
+        annotations:
+          summary: AD account created, deleted or (de)activated outside the JML workflow
+          description: >-
+            Samba recorded an account object being added, deleted or having its
+            userAccountControl changed over LDAP/RPC, outside the JML automation.
+            Typical for shadow accounts or a re-enabled leaver.
+          runbook_url: docs/detection.md
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                sum(count_over_time({job="samba-audit", type="dsdbChange"}
+                |~ "\"operation\": \"(Add|Delete)\"|userAccountControl"
+                |~ "(OU=Lab|CN=Users),DC=" [5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last, settings: { mode: replaceNN, replaceWithValue: 0 } }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0] } }]

@@ -13,6 +13,9 @@ Security principles
   * Groups can only be ADDED if they are on the allowlist (role-mapping.json)
   * Target OUs only from the allowlist
   * Audit log (JSON Lines) of every change; passwords are never logged
+  * Initial passwords go straight to Password Pusher (one-time link); neither
+    n8n nor the ticket system ever sees the password itself
+  * Privileged groups only with a four-eyes approval reference
 
 Python standard library only, no dependencies.
 """
@@ -28,7 +31,9 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import datetime, timezone
+import unicodedata
+import urllib.request
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -37,13 +42,17 @@ LISTEN_PORT = int(os.environ.get("AD_API_PORT", "8000"))
 ROLE_MAPPING_FILE = os.environ.get("ROLE_MAPPING_FILE", "/config/role-mapping.json")
 AUDIT_LOG = os.environ.get("AD_API_AUDIT_LOG", "/var/log/jml/audit.log")
 SAM_LDB = "/var/lib/samba/private/sam.ldb"
-REALM = os.environ["SAMBA_REALM"].lower()
+REALM = os.environ.get("SAMBA_REALM", "LAB.INTERNAL").lower()
 DOMAIN_DN = ",".join(f"DC={p}" for p in REALM.split("."))
-
-if len(API_TOKEN) < 24:
-    sys.exit("[ad-api] AD_API_TOKEN is missing or too short (min. 24 characters).")
+# Password Pusher (one-time links). Unset -> the password is returned in the response (legacy).
+PWPUSH_URL = os.environ.get("PWPUSH_URL", "").rstrip("/")
+PWPUSH_API_TOKEN = os.environ.get("PWPUSH_API_TOKEN", "")
+PWPUSH_EXPIRE_DAYS = int(os.environ.get("PWPUSH_EXPIRE_DAYS", "3"))
+PWPUSH_EXPIRE_VIEWS = int(os.environ.get("PWPUSH_EXPIRE_VIEWS", "1"))
+SAM_ACCOUNT_NAME_MAX = 20
 
 RE_USERNAME = re.compile(r"^[a-z0-9][a-z0-9.\-]{1,19}$")
+RE_PERSON_NAME = re.compile(r"^[\w' .\-]{1,64}$", re.UNICODE)
 RE_NAME = re.compile(r"^[\w\-' .]{1,64}$", re.UNICODE)
 RE_TEXT = re.compile(r"^[^\x00-\x1f\x7f]{0,256}$")
 RE_EMAIL = re.compile(r"^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,}$")
@@ -63,6 +72,53 @@ class ApiError(Exception):
 
 
 # --------------------------------------------------------------------------- #
+# Username derivation (pure functions, covered by tests/test_usernames.py)
+# --------------------------------------------------------------------------- #
+# German convention for umlauts (ä -> ae instead of a), plus letters that Unicode
+# does not decompose into "base letter + accent".
+TRANSLIT = {
+    "ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss", "ẞ": "ss",
+    "æ": "ae", "ø": "oe", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i",
+}
+
+
+def translit(name):
+    """'Jürgen' -> 'juergen', 'Zoë' -> 'zoe', 'Anna Maria' -> 'anna-maria'."""
+    s = unicodedata.normalize("NFC", str(name)).strip().lower()
+    s = "".join(TRANSLIT.get(c, c) for c in s)
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r"[\s_]+", "-", s)          # double first names: "Anna Maria" -> anna-maria
+    s = re.sub(r"[^a-z0-9-]", "", s)      # apostrophes, dots, anything non-ASCII
+    s = re.sub(r"-{2,}", "-", s).strip("-")
+    return s
+
+
+def username_base(given_name, surname, max_len=SAM_ACCOUNT_NAME_MAX):
+    """firstname.lastname, transliterated, max. 20 characters (sAMAccountName limit)."""
+    first, last = translit(given_name), translit(surname)
+    base = f"{first}.{last}"[:max_len].rstrip(".-")
+    if not first or not last or not RE_USERNAME.match(base):
+        raise ApiError(400, "Name cannot be converted to a username")
+    return base
+
+
+def username_candidates(base, max_len=SAM_ACCOUNT_NAME_MAX, limit=99):
+    """base, base2, base3 ... - always within max_len (the base is shortened for the suffix)."""
+    yield base
+    for i in range(2, limit + 1):
+        suffix = str(i)
+        yield base[: max_len - len(suffix)].rstrip(".-") + suffix
+
+
+def first_free_username(base, exists):
+    for candidate in username_candidates(base):
+        if not exists(candidate):
+            return candidate
+    raise ApiError(409, "No free username found", base=base)
+
+
+# --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
 def load_mapping():
@@ -76,7 +132,12 @@ def managed_groups(m):
         groups.update(d.get("groups", []))
     for g in m.get("jobTitleGroups", {}).values():
         groups.update(g)
+    groups.update(m.get("privilegedGroups", {}))
     return groups
+
+
+def privileged_groups(m):
+    return set(m.get("privilegedGroups", {}))
 
 
 def allowed_ous(m):
@@ -105,7 +166,7 @@ def run(args, check=True):
 
 def audit(action, target, actor, result="ok", **details):
     entry = {
-        "ts": datetime.now(timezone.utc).isoformat(),
+        "ts": datetime.now(UTC).isoformat(),
         "action": action,
         "target": target,
         "actor": actor,
@@ -124,6 +185,41 @@ def gen_password(length=20):
     chars += [rnd.choice("".join(pools)) for _ in range(length - len(chars))]
     rnd.shuffle(chars)
     return "".join(chars)
+
+
+def push_password(password, label):
+    """Store the password in Password Pusher and return a one-time link.
+
+    The password leaves the AD API only towards Password Pusher; n8n, Zammad and
+    the audit log only ever see the link.
+    """
+    payload = json.dumps({"push": {
+        "payload": password,
+        "expire_after_days": PWPUSH_EXPIRE_DAYS,
+        "expire_after_views": PWPUSH_EXPIRE_VIEWS,
+        "retrieval_step": True,        # link previews (chat, mail scanners) do not burn the view
+        "deletable_by_viewer": True,
+        "note": label,                 # only visible to the creator, not to the recipient
+    }}).encode()
+    req = urllib.request.Request(  # noqa: S310 - http(s) only, checked in main()
+        f"{PWPUSH_URL}/api/v2/pushes", data=payload, method="POST",
+        headers={"Content-Type": "application/json", "Accept": "application/json",
+                 "Authorization": f"Bearer {PWPUSH_API_TOKEN}"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 - http(s) only, checked in main()
+            url = json.loads(resp.read())["html_url"]
+    except Exception as e:  # never include the password in the error
+        raise ApiError(502, "Password Pusher not reachable", detail=type(e).__name__) from None
+    return {"url": url, "expiresAfterDays": PWPUSH_EXPIRE_DAYS, "expiresAfterViews": PWPUSH_EXPIRE_VIEWS}
+
+
+def hand_over(result, password, username):
+    """Password Pusher configured -> one-time link only; otherwise the password itself (legacy)."""
+    if PWPUSH_URL:
+        result["passwordLink"] = push_password(password, f"JML initial password {username}")
+    else:
+        result["initialPassword"] = password
+    return result
 
 
 def ldif_parse(text):
@@ -205,7 +301,8 @@ def find_user(username):
     if not res:
         return None
     e = res[0]
-    one = lambda k: (e.get(k) or [None])[0]
+    def one(k):
+        return (e.get(k) or [None])[0]
     dn = one("dn")
     uac = int(one("userAccountControl") or 0)
     base = f"{load_mapping()['baseOu']},{DOMAIN_DN}".lower()
@@ -308,7 +405,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(length))
         except json.JSONDecodeError:
-            raise ApiError(400, "Invalid JSON")
+            raise ApiError(400, "Invalid JSON") from None
         if not isinstance(body, dict):
             raise ApiError(400, "JSON object expected")
         return body
@@ -353,15 +450,18 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["roles"]:
             return 200, load_mapping()
         if parts == ["usernames", "available"]:
-            base = (query.get("base") or [""])[0]
-            if not RE_USERNAME.match(base):
-                raise ApiError(400, "Invalid username base")
-            for i in range(1, 100):
-                suffix = "" if i == 1 else str(i)
-                candidate = base[: 20 - len(suffix)].rstrip(".-") + suffix
-                if not find_user(candidate):
-                    return 200, {"username": candidate}
-            raise ApiError(409, "No free username found")
+            given = (query.get("givenName") or [""])[0]
+            surname = (query.get("surname") or [""])[0]
+            if given or surname:
+                if not RE_PERSON_NAME.match(given) or not RE_PERSON_NAME.match(surname):
+                    raise ApiError(400, "Invalid name")
+                base = username_base(given, surname)
+            else:  # legacy: ?base=
+                base = (query.get("base") or [""])[0]
+                if not RE_USERNAME.match(base):
+                    raise ApiError(400, "Invalid username base")
+            free = first_free_username(base, lambda u: find_user(u) is not None)
+            return 200, {"username": free, "base": base}
         if len(parts) == 2 and parts[0] == "users":
             user = find_user(parts[1]) if RE_USERNAME.match(parts[1]) else None
             if not user:
@@ -373,7 +473,7 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, []
             with open(AUDIT_LOG, encoding="utf-8") as fh:
                 lines = fh.readlines()[-limit:]
-            return 200, [json.loads(l) for l in lines]
+            return 200, [json.loads(line) for line in lines]
         raise ApiError(404, "Unknown route")
 
     def _route_post(self, parts, query):
@@ -417,7 +517,7 @@ class Handler(BaseHTTPRequestHandler):
                     audit("user.reset_password", username, actor, returned=bool(body.get("returnPassword")))
                     out = {"username": username, "passwordReset": True}
                     if body.get("returnPassword"):
-                        out["initialPassword"] = pw
+                        hand_over(out, pw, username)
                     return 200, out
         raise ApiError(404, "Unknown route")
 
@@ -480,8 +580,7 @@ class Handler(BaseHTTPRequestHandler):
             run(["samba-tool", "user", "disable", username])
         audit("user.create", username, actor, ou=ou, employeeId=employee_id, disabled=bool(body.get("disabled")))
         result = find_user(username)
-        result["initialPassword"] = pw  # only once in the response, never in the log
-        return 201, result
+        return 201, hand_over(result, pw, username)  # link (or password) once, never in the log
 
     def _groups(self, user, body, actor, m):
         add = body.get("add") or []
@@ -494,22 +593,39 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "Invalid group name", group=g)
         forbidden = [g for g in add if g not in allow]
         if forbidden:
-            # The automation has no way to grant privileged groups
+            # The automation has no way to grant Domain Admins & co.
             raise ApiError(403, "Group not on the allowlist", groups=forbidden)
         current = set(user["groups"])
+        privileged = [g for g in add if g in privileged_groups(m) and g not in current]
+        approval = body.get("approval") or {}
+        if privileged:
+            # Four-eyes principle: privileged groups only with a documented approval
+            # (ticket + approver who is not the requester). See docs/approval.md.
+            if not isinstance(approval, dict) or not str(approval.get("ticket", "")).isdigit() \
+                    or not RE_EMAIL.match(str(approval.get("approvedBy", ""))) \
+                    or not RE_EMAIL.match(str(approval.get("requestedBy", ""))):
+                raise ApiError(403, "Privileged group requires an approval", groups=privileged)
+            if approval["approvedBy"].lower() == approval["requestedBy"].lower():
+                raise ApiError(403, "Approver must not be the requester (four-eyes principle)",
+                               groups=privileged)
         added = [g for g in add if g not in current]
         removed = [g for g in remove if g in current and g.lower() != "domain users"]
         for g in added:
             run(["samba-tool", "group", "addmembers", g, user["username"]])
         for g in removed:
             run(["samba-tool", "group", "removemembers", g, user["username"]])
-        audit("user.groups", user["username"], actor, added=added, removed=removed)
+        extra = {"approval": {k: approval[k] for k in ("ticket", "approvedBy", "requestedBy")}} if privileged else {}
+        audit("user.groups", user["username"], actor, added=added, removed=removed, **extra)
         result = find_user(user["username"])
         result["added"], result["removed"] = added, removed
         return 200, result
 
 
 def main():
+    if len(API_TOKEN) < 24:
+        sys.exit("[ad-api] AD_API_TOKEN is missing or too short (min. 24 characters).")
+    if PWPUSH_URL and not PWPUSH_URL.startswith(("http://", "https://")):
+        sys.exit("[ad-api] PWPUSH_URL must be an http(s) URL.")
     # Wait until the Samba database is ready
     for _ in range(60):
         if os.path.exists(SAM_LDB) and ldb_search(DOMAIN_DN, "(objectClass=domain)", ["dn"], scope="base"):
