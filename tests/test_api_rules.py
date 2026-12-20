@@ -43,6 +43,16 @@ class FakeDirectory:
             self.users[args[3]]["enabled"] = True
         elif cmd == ["user", "setpassword"]:
             self.users[args[3]]["enabled"] = True  # real samba-tool behaviour (the leaver bug!)
+        elif cmd == ["user", "create"]:
+            # Like samba-tool (optparse): a positional starting with "-" is an option unless after "--"
+            rest = args[3:]
+            assert "--" in rest, "username and password must follow '--'"
+            options, positional = rest[: rest.index("--")], rest[rest.index("--") + 1 :]
+            assert all(o.startswith("--") for o in options)
+            username, password = positional
+            ou = next(o.split("=", 1)[1] for o in options if o.startswith("--userou="))
+            self.users[username] = {"enabled": True, "groups": [], "ou": ou}
+            self.created_password = password
         elif cmd == ["group", "addmembers"]:
             self.users[args[4]]["groups"].append(args[3])
         elif cmd == ["group", "removemembers"]:
@@ -214,6 +224,22 @@ def test_generated_passwords_meet_complexity():
         assert len(pw) == 20
         assert any(c.islower() for c in pw) and any(c.isupper() for c in pw)
         assert any(c.isdigit() for c in pw) and any(not c.isalnum() for c in pw)
+
+
+def test_generated_passwords_never_start_with_a_dash():
+    # A leading "-" made samba-tool fail with "no such option" (seen in CI, ~1 in 20 joiners)
+    assert not any(ad_api.gen_password().startswith("-") for _ in range(5000))
+
+
+def test_create_passes_username_and_password_after_double_dash(api, monkeypatch):
+    monkeypatch.setattr(ad_api, "gen_password", lambda length=20: "-aB3!xyzQWERT12345xy")
+    monkeypatch.setattr(ad_api, "find_by_employee_id", lambda _id: None)
+    monkeypatch.setattr(ad_api, "ldb_modify", lambda dn, attrs: None)
+    monkeypatch.setattr(ad_api, "PWPUSH_URL", "")
+    status, body = api("POST", "/users", {"username": "new.person", "givenName": "New", "surname": "Person",
+                                          "employeeId": "P-1", "ou": "OU=IT,OU=Employees,OU=Lab"})
+    assert status == 201, body
+    assert api.fake.created_password == "-aB3!xyzQWERT12345xy"
 
 
 def test_ous_are_created_parents_first():

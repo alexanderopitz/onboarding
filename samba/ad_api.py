@@ -184,6 +184,11 @@ def gen_password(length=20):
     chars = [rnd.choice(p) for p in pools]
     chars += [rnd.choice("".join(pools)) for _ in range(length - len(chars))]
     rnd.shuffle(chars)
+    # Never start with "-": as a positional argument samba-tool would read it as an option
+    # ("no such option: -a"). create_user also passes "--", this is the second safety net.
+    if chars[0] == "-":
+        i = next(i for i, c in enumerate(chars) if c.isalnum())
+        chars[0], chars[i] = chars[i], chars[0]
     return "".join(chars)
 
 
@@ -564,7 +569,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(409, "Username already exists", username=username)
 
         pw = gen_password()
-        args = ["samba-tool", "user", "create", username, pw,
+        args = ["samba-tool", "user", "create",
                 f"--userou={ou}", f"--given-name={given}", f"--surname={surname}",
                 "--use-username-as-cn", "--must-change-at-next-login"]
         if mail:
@@ -573,6 +578,8 @@ class Handler(BaseHTTPRequestHandler):
             args.append(f"--department={department}")
         if job_title:
             args.append(f"--job-title={job_title}")
+        # "--" ends the options: username and password are never parsed as options
+        args += ["--", username, pw]
         run(args)
         user = find_user(username)
         ldb_modify(user["dn"], {"employeeID": employee_id, "displayName": f"{given} {surname}"})

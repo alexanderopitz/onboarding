@@ -72,7 +72,7 @@ TS=$(date +%s)
 check "joiner -> 201" "$(send /webhook/jml/joiner "$JOINER" "$TS")" 201
 # fresh stack: zoe.weiss-oeztuerk; re-runs: collision suffix within 20 characters (zoe.weiss-oeztuer2 ...)
 USER_NAME=$(json "d['username']")
-if [[ "$USER_NAME" =~ ^zoe\.weiss-oeztue(rk|r?[0-9]+)$ ]] && [ ${#USER_NAME} -le 20 ]; then
+if [[ "$USER_NAME" =~ ^zoe\.weiss-oeztue(rk[0-9]*|r?[0-9]+)$ ]] && [ ${#USER_NAME} -le 20 ]; then
   ok "username derived (umlauts, double name, collisions): $USER_NAME"
 else
   bad "username derived" "got '$USER_NAME'"

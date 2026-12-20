@@ -94,12 +94,25 @@ jobs:
               aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --quiet --ignore-unfixed --format sarif \
               --output "/out/$img.sarif" "jml-lab/$img:ci"
           done
-      - name: Upload to GitHub code scanning
+      # One upload per image: code scanning needs a unique category per SARIF run
+      - name: Upload samba-dc results to code scanning
         if: always() && github.event_name != 'pull_request'
         uses: github/codeql-action/upload-sarif@v3
         with:
-          sarif_file: trivy
-          category: trivy
+          sarif_file: trivy/samba-dc.sarif
+          category: trivy-samba-dc
+      - name: Upload webhook-gateway results to code scanning
+        if: always() && github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy/webhook-gateway.sarif
+          category: trivy-webhook-gateway
+      - name: Upload zammad-lite results to code scanning
+        if: always() && github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy/zammad-lite.sarif
+          category: trivy-zammad-lite
       - name: Fail on fixable CRITICAL vulnerabilities
         run: |
           for img in samba-dc webhook-gateway zammad-lite; do
