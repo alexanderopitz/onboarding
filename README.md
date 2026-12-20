@@ -48,13 +48,23 @@ More: [Architecture](docs/architecture.md) · [Workflows](docs/workflows.md) · 
 
 ![Leaver workflow in n8n after a successful run](docs/images/n8n-leaver.webp)
 
-| Zammad: onboarding ticket with checklist | Samba AD: account after the leaver |
+| Zammad: onboarding ticket with one-time password link | Samba AD: account after the leaver |
 |---|---|
-| ![Onboarding ticket in Zammad with the initial password redacted](docs/images/zammad-onboarding-ticket.png) | ![Disabled account in OU=Disabled without group memberships](docs/images/ad-leaver-result.png) |
+| ![Onboarding ticket in Zammad: groups, checklist and an internal note that only holds a one-time password link](docs/images/zammad-onboarding-ticket.png) | ![Disabled account in OU=Disabled without group memberships](docs/images/ad-leaver-result.png) |
 
-The ticket screenshot is from an earlier version that still put the initial password into an internal note (redacted). Now the note only holds a **one-time link** from Password Pusher, and the password never reaches n8n or Zammad. See [docs/password-handover.md](docs/password-handover.md), which also shows the passwordless way with an Entra Temporary Access Pass.
+The internal note only holds a **one-time link** from Password Pusher (token redacted in the screenshot): it works for one view and expires after 3 days. The password itself never reaches n8n or Zammad. See [docs/password-handover.md](docs/password-handover.md), which also shows the passwordless way with an Entra Temporary Access Pass. After the leaver, the account is disabled (`userAccountControl: 514`), sits in `OU=Disabled`, references the offboarding ticket and has no `memberOf` entries left.
 
-After the leaver, the account is disabled (`userAccountControl: 514`), sits in `OU=Disabled`, references the offboarding ticket and has no `memberOf` entries left.
+**Four-eyes approval:** the job title *System Administrator* would grant `GG_Server_Admins`. The mover grants the normal groups, revokes the old ones and files an approval request instead. Once someone on the approver list (and not the requester) sets it to *approved*, the group is granted and the move ticket documents who approved it.
+
+| Approval request in IT-Approvals | Move ticket after the approval |
+|---|---|
+| ![Approval ticket in Zammad: user, requested group, requester, move ticket](docs/images/zammad-approval-request.png) | ![Move ticket: added and revoked groups, waiting for approval, then a note that the privileged group was granted after four-eyes approval](docs/images/zammad-move-approved.png) |
+
+**Detection:** an admin adds a group member and disables an account directly via LDAP, past the workflow. Grafana sees both in Samba's audit log and n8n opens a high-priority ticket per alert.
+
+| Security ticket in IT-Security | Grafana: workflow changes vs. changes outside the workflow |
+|---|---|
+| ![Security alert ticket in Zammad with rule, time and triage checklist](docs/images/zammad-security-alert.png) | ![Grafana dashboard: AD API changes on the left, out-of-band Samba changes with user SID and source address on the right](docs/images/grafana-detection.png) |
 
 ---
 

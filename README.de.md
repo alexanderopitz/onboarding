@@ -48,13 +48,23 @@ Die Screenshots zeigen die englische Oberfläche des Labs.
 
 ![Leaver-Workflow in n8n nach einem erfolgreichen Durchlauf](docs/images/n8n-leaver.webp)
 
-| Zammad: Onboarding-Ticket mit Checkliste | Samba AD: Konto nach dem Leaver |
+| Zammad: Onboarding-Ticket mit Einmal-Link fürs Passwort | Samba AD: Konto nach dem Leaver |
 |---|---|
-| ![Onboarding-Ticket in Zammad, Initialpasswort geschwärzt](docs/images/zammad-onboarding-ticket.png) | ![Gesperrtes Konto in OU=Disabled ohne Gruppenmitgliedschaften](docs/images/ad-leaver-result.png) |
+| ![Onboarding-Ticket in Zammad: Gruppen, Checkliste und eine interne Notiz, die nur einen Einmal-Link fürs Passwort enthält](docs/images/zammad-onboarding-ticket.png) | ![Gesperrtes Konto in OU=Disabled ohne Gruppenmitgliedschaften](docs/images/ad-leaver-result.png) |
 
-Der Ticket-Screenshot stammt aus einer früheren Version, in der das Initialpasswort noch in einer internen Notiz stand (geschwärzt). Jetzt enthält die Notiz nur noch einen **Einmal-Link** von Password Pusher, und das Passwort erreicht weder n8n noch Zammad. Details in [docs/password-handover.md](docs/password-handover.md), dort auch der passwortlose Weg mit einem Entra Temporary Access Pass.
+Die interne Notiz enthält nur einen **Einmal-Link** von Password Pusher (Token im Screenshot geschwärzt): Er funktioniert für einen Aufruf und läuft nach 3 Tagen ab. Das Passwort selbst erreicht weder n8n noch Zammad. Details in [docs/password-handover.md](docs/password-handover.md), dort auch der passwortlose Weg mit einem Entra Temporary Access Pass. Nach dem Leaver ist das Konto gesperrt (`userAccountControl: 514`), liegt in `OU=Disabled`, verweist auf das Offboarding-Ticket und hat keine `memberOf`-Einträge mehr.
 
-Nach dem Leaver ist das Konto gesperrt (`userAccountControl: 514`), liegt in `OU=Disabled`, verweist auf das Offboarding-Ticket und hat keine `memberOf`-Einträge mehr.
+**Vier-Augen-Freigabe:** Die Stellenbezeichnung *System Administrator* würde `GG_Server_Admins` vergeben. Der Mover vergibt die normalen Gruppen, entzieht die alten und stellt stattdessen einen Freigabe-Antrag. Sobald jemand von der Freigabeliste (und nicht die beantragende Person) ihn auf *approved* setzt, wird die Gruppe vergeben, und das Move-Ticket dokumentiert, wer freigegeben hat.
+
+| Freigabe-Antrag in IT-Approvals | Move-Ticket nach der Freigabe |
+|---|---|
+| ![Freigabe-Ticket in Zammad: Benutzer, beantragte Gruppe, Antragsteller, Move-Ticket](docs/images/zammad-approval-request.png) | ![Move-Ticket: hinzugefügte und entzogene Gruppen, Warten auf Freigabe, danach die Notiz, dass die privilegierte Gruppe nach Vier-Augen-Freigabe vergeben wurde](docs/images/zammad-move-approved.png) |
+
+**Detection:** Ein Admin fügt direkt per LDAP, am Workflow vorbei, ein Gruppenmitglied hinzu und deaktiviert ein Konto. Grafana erkennt beides im Audit-Log von Samba, und n8n legt pro Alarm ein Ticket mit hoher Priorität an.
+
+| Security-Ticket in IT-Security | Grafana: Änderungen durch den Workflow vs. am Workflow vorbei |
+|---|---|
+| ![Security-Ticket in Zammad mit Regel, Zeitpunkt und Triage-Checkliste](docs/images/zammad-security-alert.png) | ![Grafana-Dashboard: links Änderungen über die AD-API, rechts Änderungen am Workflow vorbei mit SID und Quelladresse](docs/images/grafana-detection.png) |
 
 ## Voraussetzungen
 
