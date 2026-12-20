@@ -40,25 +40,39 @@ HR-System ──HTTPS + HMAC──► Webhook-Gateway ──► n8n ──► AD
 
 Die Screenshots zeigen die englische Oberfläche des Labs.
 
-**Joiner in n8n:** Validierung, Konto anlegen, Gruppen nach Rolle, Zammad-Ticket. Zweige, die nicht gebraucht wurden (400, 409, Warten auf den Starttag), bleiben grau.
+**Joiner in n8n:** Validierung, Benutzername von der AD-API, Konto anlegen, Gruppen nach Rolle, Zammad-Ticket mit dem Einmal-Link fürs Passwort. Zweige, die nicht gebraucht wurden (400, 409, Warten auf den Starttag), bleiben grau.
 
-![Joiner-Workflow in n8n nach einem erfolgreichen Durchlauf](docs/images/n8n-joiner.webp)
+![Joiner-Workflow in n8n nach einem erfolgreichen Durchlauf](docs/images/n8n-joiner.png)
 
 **Leaver in n8n:** Zufallspasswort, Konto sperren, alle Gruppen entfernen, verschieben. Danach prüft *Verify lock* den Endzustand.
 
-![Leaver-Workflow in n8n nach einem erfolgreichen Durchlauf](docs/images/n8n-leaver.webp)
+![Leaver-Workflow in n8n nach einem erfolgreichen Durchlauf](docs/images/n8n-leaver.png)
 
 | Zammad: Onboarding-Ticket mit Einmal-Link fürs Passwort | Samba AD: Konto nach dem Leaver |
 |---|---|
 | ![Onboarding-Ticket in Zammad: Gruppen, Checkliste und eine interne Notiz, die nur einen Einmal-Link fürs Passwort enthält](docs/images/zammad-onboarding-ticket.png) | ![Gesperrtes Konto in OU=Disabled ohne Gruppenmitgliedschaften](docs/images/ad-leaver-result.png) |
 
-Die interne Notiz enthält nur einen **Einmal-Link** von Password Pusher (Token im Screenshot geschwärzt): Er funktioniert für einen Aufruf und läuft nach 3 Tagen ab. Das Passwort selbst erreicht weder n8n noch Zammad. Details in [docs/password-handover.md](docs/password-handover.md), dort auch der passwortlose Weg mit einem Entra Temporary Access Pass. Nach dem Leaver ist das Konto gesperrt (`userAccountControl: 514`), liegt in `OU=Disabled`, verweist auf das Offboarding-Ticket und hat keine `memberOf`-Einträge mehr.
+Die interne Notiz enthält nur einen **Einmal-Link** von Password Pusher (Token im Screenshot geschwärzt): Er funktioniert für einen Aufruf und läuft nach 3 Tagen ab.
+
+| Einmal-Link, erster Aufruf (Passwort geschwärzt) | Derselbe Link ein zweites Mal |
+|---|---|
+| ![Password-Pusher-Seite: verschwommenes Passwort, "0 more views (this is the last view)"](docs/images/pwpush-one-time-view.png) | ![Password-Pusher-Seite: "this secret link has expired"](docs/images/pwpush-expired.png) |
+
+ Das Passwort selbst erreicht weder n8n noch Zammad. Details in [docs/password-handover.md](docs/password-handover.md), dort auch der passwortlose Weg mit einem Entra Temporary Access Pass. Nach dem Leaver ist das Konto gesperrt (`userAccountControl: 514`), liegt in `OU=Disabled`, verweist auf das Offboarding-Ticket und hat keine `memberOf`-Einträge mehr.
 
 **Vier-Augen-Freigabe:** Die Stellenbezeichnung *System Administrator* würde `GG_Server_Admins` vergeben. Der Mover vergibt die normalen Gruppen, entzieht die alten und stellt stattdessen einen Freigabe-Antrag. Sobald jemand von der Freigabeliste (und nicht die beantragende Person) ihn auf *approved* setzt, wird die Gruppe vergeben, und das Move-Ticket dokumentiert, wer freigegeben hat.
 
 | Freigabe-Antrag in IT-Approvals | Move-Ticket nach der Freigabe |
 |---|---|
 | ![Freigabe-Ticket in Zammad: Benutzer, beantragte Gruppe, Antragsteller, Move-Ticket](docs/images/zammad-approval-request.png) | ![Move-Ticket: hinzugefügte und entzogene Gruppen, Warten auf Freigabe, danach die Notiz, dass die privilegierte Gruppe nach Vier-Augen-Freigabe vergeben wurde](docs/images/zammad-move-approved.png) |
+
+**Mover in n8n:** Verschieben, Attribute, Gruppen-Diff, Move-Ticket. Danach führt *Privileged groups requested?* zum Freigabe-Ticket.
+
+![Mover-Workflow in n8n: Der privilegierte Zweig legt ein Freigabe-Ticket an](docs/images/n8n-mover.png)
+
+**Freigabe in n8n:** Der Zammad-Trigger startet ihn. Er liest Ticket, Artikel und Verlauf, prüft das Vier-Augen-Prinzip und vergibt die Gruppe über die AD-API.
+
+![Freigabe-Workflow in n8n nach einem genehmigten Antrag](docs/images/n8n-approval.png)
 
 **Detection:** Ein Admin fügt direkt per LDAP, am Workflow vorbei, ein Gruppenmitglied hinzu und deaktiviert ein Konto. Grafana erkennt beides im Audit-Log von Samba, und n8n legt pro Alarm ein Ticket mit hoher Priorität an.
 

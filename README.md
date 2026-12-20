@@ -40,25 +40,39 @@ More: [Architecture](docs/architecture.md) · [Workflows](docs/workflows.md) · 
 
 ## Screenshots
 
-**Joiner in n8n:** validation, account creation, birthright groups, Zammad ticket. Unused branches (400, 409, wait for start date) stay grey.
+**Joiner in n8n:** validation, username from the AD API, account creation, birthright groups, Zammad ticket with the one-time password link. Unused branches (400, 409, wait for start date) stay grey.
 
-![Joiner workflow in n8n after a successful run](docs/images/n8n-joiner.webp)
+![Joiner workflow in n8n after a successful run](docs/images/n8n-joiner.png)
 
 **Leaver in n8n:** random password, disable, remove all groups, move, then *Verify lock* checks the end state.
 
-![Leaver workflow in n8n after a successful run](docs/images/n8n-leaver.webp)
+![Leaver workflow in n8n after a successful run](docs/images/n8n-leaver.png)
 
 | Zammad: onboarding ticket with one-time password link | Samba AD: account after the leaver |
 |---|---|
 | ![Onboarding ticket in Zammad: groups, checklist and an internal note that only holds a one-time password link](docs/images/zammad-onboarding-ticket.png) | ![Disabled account in OU=Disabled without group memberships](docs/images/ad-leaver-result.png) |
 
-The internal note only holds a **one-time link** from Password Pusher (token redacted in the screenshot): it works for one view and expires after 3 days. The password itself never reaches n8n or Zammad. See [docs/password-handover.md](docs/password-handover.md), which also shows the passwordless way with an Entra Temporary Access Pass. After the leaver, the account is disabled (`userAccountControl: 514`), sits in `OU=Disabled`, references the offboarding ticket and has no `memberOf` entries left.
+The internal note only holds a **one-time link** from Password Pusher (token redacted in the screenshot): it works for one view and expires after 3 days.
+
+| One-time link, first view (password redacted) | The same link a second time |
+|---|---|
+| ![Password Pusher page: the blurred password, "0 more views (this is the last view)"](docs/images/pwpush-one-time-view.png) | ![Password Pusher page: "this secret link has expired"](docs/images/pwpush-expired.png) |
+
+ The password itself never reaches n8n or Zammad. See [docs/password-handover.md](docs/password-handover.md), which also shows the passwordless way with an Entra Temporary Access Pass. After the leaver, the account is disabled (`userAccountControl: 514`), sits in `OU=Disabled`, references the offboarding ticket and has no `memberOf` entries left.
 
 **Four-eyes approval:** the job title *System Administrator* would grant `GG_Server_Admins`. The mover grants the normal groups, revokes the old ones and files an approval request instead. Once someone on the approver list (and not the requester) sets it to *approved*, the group is granted and the move ticket documents who approved it.
 
 | Approval request in IT-Approvals | Move ticket after the approval |
 |---|---|
 | ![Approval ticket in Zammad: user, requested group, requester, move ticket](docs/images/zammad-approval-request.png) | ![Move ticket: added and revoked groups, waiting for approval, then a note that the privileged group was granted after four-eyes approval](docs/images/zammad-move-approved.png) |
+
+**Mover in n8n:** move, attributes, group diff, move ticket, then *Privileged groups requested?* branches to the approval ticket.
+
+![Mover workflow in n8n: the privileged branch creates an approval ticket](docs/images/n8n-mover.png)
+
+**Access approval in n8n:** started by the Zammad trigger. It reads ticket, articles and history, checks the four-eyes rule and grants the group through the AD API.
+
+![Access approval workflow in n8n after an approved request](docs/images/n8n-approval.png)
 
 **Detection:** an admin adds a group member and disables an account directly via LDAP, past the workflow. Grafana sees both in Samba's audit log and n8n opens a high-priority ticket per alert.
 
