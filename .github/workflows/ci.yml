@@ -21,11 +21,11 @@ jobs:
     name: Lint (ruff, hadolint, shellcheck, gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # gitleaks scans the whole history
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: ruff
@@ -65,8 +65,8 @@ jobs:
     name: Unit tests (pytest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - run: pip install --quiet pytest
@@ -80,7 +80,7 @@ jobs:
       contents: read
       security-events: write   # upload results to the Security tab
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build lab images
         run: |
           docker build -t jml-lab/samba-dc:ci samba
@@ -97,19 +97,19 @@ jobs:
       # One upload per image: code scanning needs a unique category per SARIF run
       - name: Upload samba-dc results to code scanning
         if: always() && github.event_name != 'pull_request'
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy/samba-dc.sarif
           category: trivy-samba-dc
       - name: Upload webhook-gateway results to code scanning
         if: always() && github.event_name != 'pull_request'
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy/webhook-gateway.sarif
           category: trivy-webhook-gateway
       - name: Upload zammad-lite results to code scanning
         if: always() && github.event_name != 'pull_request'
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy/zammad-lite.sarif
           category: trivy-zammad-lite
@@ -135,7 +135,7 @@ jobs:
         # full: 19 containers incl. Zammad + detection stack; lite: ~1 GB variant
         profiles: ["full,siem", "lite"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Generate .env with random secrets
         run: |
@@ -165,7 +165,7 @@ jobs:
 
       - name: Upload logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-logs-${{ strategy.job-index }}
           path: logs/
