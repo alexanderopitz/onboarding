@@ -276,6 +276,14 @@ docker compose down -v
 
 Das ist ein **Lab**, keine Produktionsumgebung: selbstsigniertes TLS nur am Gateway, ein einzelner Domain Controller, Secrets in `.env`. Was für den Produktivbetrieb fehlt, steht in [docs/security.md](docs/security.md#from-lab-to-production). Siehe auch [SECURITY.md](SECURITY.md).
 
+## Entstehung
+
+Der Großteil des Codes und der Workflows ist mit Hilfe von KI-Assistenten entstanden. Von mir stammen die Anforderungen und Architekturentscheidungen. Außerdem habe ich das Ergebnis getestet und Teile des Codes geprüft.
+
+- **Automatische Tests:** Unit-Tests, Image-Scans und ein End-to-End-Test des laufenden Labs
+- **Von Hand getestet:** im Lab auf meinem eigenen PC
+- **Nicht getestet:** produktiver Einsatz
+
 ## Lizenz
 
 [MIT](LICENSE)

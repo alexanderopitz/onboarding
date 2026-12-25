@@ -300,6 +300,14 @@ docker compose down -v
 
 This is a **lab**, not a production setup: self-signed TLS only at the gateway, a single domain controller, secrets in `.env`. What is missing for production is described in [docs/security.md](docs/security.md#from-lab-to-production). See also [SECURITY.md](SECURITY.md).
 
+## How this was built
+
+Most of the code and the workflows were written with the help of AI assistants. I defined the requirements, made the architecture decisions, tested the result and reviewed parts of the code.
+
+- **Automated tests:** unit tests, image scans and an end-to-end test of the running lab
+- **Tested by hand:** in the lab on my own PC
+- **Not tested:** production use
+
 ## License
 
 [MIT](LICENSE)
